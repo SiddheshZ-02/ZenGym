@@ -4,7 +4,7 @@ import {
   documentDirectory,
   getInfoAsync,
   writeAsStringAsync,
-} from "expo-file-system/build/legacy/FileSystem";
+} from "expo-file-system/legacy";
 import * as Linking from "expo-linking";
 import { Platform } from "react-native";
 

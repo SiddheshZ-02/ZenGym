@@ -80,7 +80,13 @@ export function AuthRouteGuard({ children }: AuthRouteGuardProps) {
     }
   }, [initialized, segments, hasSession, navigationState?.key, router]);
 
+  const isSplashRoute =
+    segments[0] === "Screen" && segments[1] === "Auth" && segments.length === 2;
+
   if (!initialized) {
+    if (isSplashRoute) {
+      return <>{children}</>;
+    }
     return <LoadingSplash />;
   }
 

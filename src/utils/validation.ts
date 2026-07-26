@@ -32,7 +32,7 @@ export const emailSchema = z
 
 export const passwordSchema = z
   .string()
-  .min(12, "Password must be at least 12 characters")
+  .min(6, "Password must be at least 6 characters")
   .max(128, "Password is too long")
   .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
   .regex(/[a-z]/, "Password must contain at least one lowercase letter")

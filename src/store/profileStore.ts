@@ -45,9 +45,13 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
         .from("profiles")
         .select("id, user_id, username, avatar_url, created_at")
         .eq("user_id", user.id)
-        .single(); // Profile is guaranteed to exist by Supabase trigger
+        .maybeSingle();
 
       if (error) throw error;
+      if (!data) {
+        set({ profile: null, loading: false });
+        return;
+      }
       set({ profile: data, loading: false });
     } catch (error: any) {
       console.error("Error fetching profile:", error);
@@ -73,22 +77,35 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
 
     set({ loading: true, error: null });
     try {
-      const { data, error } = await supabase
+      const { data: updatedData, error: updateError } = await supabase
         .from("profiles")
         .update({ username: trimmed })
         .eq("user_id", user.id)
         .select("id, user_id, username, avatar_url, created_at")
-        .single();
+        .maybeSingle();
 
-      if (error) throw error;
-      set({ profile: data, loading: false });
+      if (updateError) throw updateError;
+
+      if (updatedData) {
+        set({ profile: updatedData, loading: false });
+        return { error: null };
+      }
+
+      const { data: insertedData, error: insertError } = await supabase
+        .from("profiles")
+        .insert({ user_id: user.id, username: trimmed })
+        .select("id, user_id, username, avatar_url, created_at")
+        .maybeSingle();
+
+      if (insertError) throw insertError;
+      set({ profile: insertedData, loading: false });
       return { error: null };
     } catch (error: any) {
       console.error("Error updating username:", error);
       set({ error: error.message, loading: false });
       Alert.alert(
-        "Network Error",
-        "Failed to update username. Please check your internet connection.",
+        "Update Error",
+        "Failed to update username. Please try again.",
       );
       return { error: error.message };
     }
@@ -128,15 +145,36 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
 
       const avatarUrl = `${publicUrl}?t=${Date.now()}`;
 
-      const { data, error: updateError } = await supabase
+      const previousAvatarPath = get().profile?.avatar_url?.match(
+        /avatars\/(.+?)(?:\\?|$)/,
+      )?.[1];
+
+      if (previousAvatarPath && previousAvatarPath !== filePath) {
+        await supabase.storage.from(AVATAR_BUCKET).remove([previousAvatarPath]);
+      }
+
+      const { data: updatedData, error: updateError } = await supabase
         .from("profiles")
         .update({ avatar_url: avatarUrl })
         .eq("user_id", user.id)
         .select("id, user_id, username, avatar_url, created_at")
-        .single();
+        .maybeSingle();
 
       if (updateError) throw updateError;
-      set({ profile: data, uploading: false });
+
+      if (updatedData) {
+        set({ profile: updatedData, uploading: false });
+        return { error: null };
+      }
+
+      const { data: insertedData, error: insertError } = await supabase
+        .from("profiles")
+        .insert({ user_id: user.id, avatar_url: avatarUrl })
+        .select("id, user_id, username, avatar_url, created_at")
+        .maybeSingle();
+
+      if (insertError) throw insertError;
+      set({ profile: insertedData, uploading: false });
       return { error: null };
     } catch (error: any) {
       console.error("Error uploading avatar:", error);

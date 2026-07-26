@@ -247,28 +247,26 @@ const App = () => {
       <SafeAreaProvider>
         <AppSystemProvider>
           <View
-            style={{ flex: 1 }}
+            style={{ flex: 1, backgroundColor: "#000" }}
             onStartShouldSetResponderCapture={() => {
               resetIdleTimeout();
               return false;
             }}
           >
-            <AuthRouteGuard>
-              <SecurityOverlay />
-              <NetworkStatusAlert />
-              <Stack screenOptions={{ headerShown: false }}>
-                <Stack.Screen name="index" />
-                <Stack.Screen name="Screen/Auth/index" />
-                <Stack.Screen name="Screen/Auth/LoginScreen" />
-                <Stack.Screen name="Screen/Auth/SignupScreen" />
-                <Stack.Screen name="TabNavigation" />
-                <Stack.Screen name="Screen/BodyPart/BodyPartScreen" />
-                <Stack.Screen name="Screen/ExerciseDetails/ExerciseDetailsScreen" />
-                <Stack.Screen name="Screen/Profile/ProfileScreen" />
-                <Stack.Screen name="Screen/Products/ProductsScreen" />
-                <Stack.Screen name="Screen/Plans/PlansScreen" />
-              </Stack>
-            </AuthRouteGuard>
+            <NetworkStatusAlert />
+            <Stack screenOptions={{ headerShown: false }}>
+              <Stack.Screen name="index" />
+              <Stack.Screen name="Screen/Auth/index" />
+              <Stack.Screen name="Screen/Auth/LoginScreen" />
+              <Stack.Screen name="Screen/Auth/SignupScreen" />
+              <Stack.Screen name="TabNavigation" />
+              <Stack.Screen name="Screen/BodyPart/BodyPartScreen" />
+              <Stack.Screen name="Screen/ExerciseDetails/ExerciseDetailsScreen" />
+              <Stack.Screen name="Screen/Profile/ProfileScreen" />
+              <Stack.Screen name="Screen/Products/ProductsScreen" />
+              <Stack.Screen name="Screen/Plans/PlansScreen" />
+            </Stack>
+
             <Toast />
           </View>
         </AppSystemProvider>

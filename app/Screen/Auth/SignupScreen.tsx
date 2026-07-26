@@ -229,7 +229,7 @@ export default function SignupScreen() {
     const issues = parse.success
       ? []
       : parse.error.issues.map((i) => i.message);
-    const hasLength = password.length >= 12;
+    const hasLength = password.length >= 6;
     const hasUpper = /[A-Z]/.test(password);
     const hasLower = /[a-z]/.test(password);
     const hasNumber = /\d/.test(password);
@@ -352,7 +352,7 @@ export default function SignupScreen() {
             </View>
             <View style={styles.requirementsBox}>
               <RequirementRow
-                label="12+ characters"
+               label="At least 6 characters"
                 ok={passwordRequirements.hasLength}
               />
               <RequirementRow
