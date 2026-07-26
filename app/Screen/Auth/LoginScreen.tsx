@@ -1,20 +1,22 @@
 import { createThemedStyles } from "@/constants/responsive";
+import { useScreenGuard } from "@/services/screenCaptureGuard";
 import { useAuthStore } from "@/store/authStore";
 import { showToast } from "@/utils/toast";
+import { validateEmail, validateLoginFields } from "@/utils/validation";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
-    ActivityIndicator,
-    Image,
-    KeyboardAvoidingView,
-    Platform,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -74,6 +76,17 @@ const useStyles = createThemedStyles((_, responsive) => {
       marginBottom: spacing.md,
       color: "#fff",
       fontSize: fontSizes.md,
+    },
+    inputError: {
+      borderWidth: 1.5,
+      borderColor: "#FF4444",
+      marginBottom: spacing.xs,
+    },
+    fieldError: {
+      color: "#FF6B6B",
+      fontSize: fontSizes.sm,
+      marginBottom: spacing.md,
+      paddingHorizontal: spacing.xs,
     },
     passwordContainer: {
       flexDirection: "row",
@@ -158,26 +171,45 @@ export default function LoginScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [emailTouched, setEmailTouched] = useState(false);
   const router = useRouter();
   const { signIn, signInWithGoogle, loading } = useAuthStore();
   const styles = useStyles();
 
-  const handleLogin = async () => {
-    if (!email || !password) {
-      showToast("error", "Please fill in all fields");
+  useScreenGuard({
+    preventCapture: true,
+    onCaptureDetected: () => {
+      showToast(
+        "warning",
+        "Content is private — screenshot / recording blocked.",
+      );
+    },
+  });
+
+  const emailError = useMemo(() => {
+    if (!emailTouched) return undefined;
+    const res = validateEmail(email);
+    return res.valid ? undefined : res.message;
+  }, [email, emailTouched]);
+
+  const handleLogin = useCallback(async () => {
+    const fieldCheck = validateLoginFields(email, password);
+    if (!fieldCheck.valid) {
+      showToast("error", fieldCheck.message ?? "Please check your inputs");
+      setEmailTouched(true);
       return;
     }
 
-    const { error } = await signIn(email, password);
+    const { error } = await signIn(email.trim(), password);
     if (!error) {
       showToast("success", "Logged in successfully!");
       router.replace("/TabNavigation/HomeScreen");
     } else {
       showToast("error", error.message);
     }
-  };
+  }, [email, password, signIn, router]);
 
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = useCallback(async () => {
     const { error } = await signInWithGoogle();
     if (!error) {
       showToast("success", "Logged in with Google successfully!");
@@ -185,7 +217,17 @@ export default function LoginScreen() {
     } else {
       showToast("error", error.message);
     }
-  };
+  }, [signInWithGoogle, router]);
+
+  const toggleShowPassword = useCallback(() => {
+    setShowPassword((prev) => !prev);
+  }, []);
+
+  const onEmailBlur = useCallback(() => setEmailTouched(true), []);
+
+  const onNavigateToSignup = useCallback(() => {
+    router.replace("/Screen/Auth/SignupScreen");
+  }, [router]);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -206,14 +248,20 @@ export default function LoginScreen() {
             <Text style={styles.subtitle}>Sign in to continue</Text>
 
             <TextInput
-              style={styles.input}
+              style={[styles.input, emailError ? styles.inputError : null]}
               placeholder="Email"
               value={email}
               onChangeText={setEmail}
+              onBlur={onEmailBlur}
               autoCapitalize="none"
               keyboardType="email-address"
               placeholderTextColor="#888"
+              textContentType="emailAddress"
+              autoComplete="email"
             />
+            {emailError ? (
+              <Text style={styles.fieldError}>{emailError}</Text>
+            ) : null}
 
             <View style={styles.passwordContainer}>
               <TextInput
@@ -223,9 +271,13 @@ export default function LoginScreen() {
                 onChangeText={setPassword}
                 secureTextEntry={!showPassword}
                 placeholderTextColor="#888"
+                textContentType="password"
+                autoComplete="password"
+                returnKeyType="done"
+                onSubmitEditing={handleLogin}
               />
               <TouchableOpacity
-                onPress={() => setShowPassword(!showPassword)}
+                onPress={toggleShowPassword}
                 style={styles.eyeButton}
               >
                 <Ionicons
@@ -240,6 +292,7 @@ export default function LoginScreen() {
               style={styles.button}
               onPress={handleLogin}
               disabled={loading}
+              activeOpacity={0.85}
             >
               {loading ? (
                 <ActivityIndicator color="#32CD32" />
@@ -258,13 +311,16 @@ export default function LoginScreen() {
               style={styles.googleButton}
               onPress={handleGoogleSignIn}
               disabled={loading}
+              activeOpacity={0.85}
             >
               {loading ? (
                 <ActivityIndicator color="#13c516ff" />
               ) : (
                 <>
                   <Ionicons name="logo-google" size={24} color="#13c516ff" />
-                  <Text style={styles.googleButtonText}>Sign In with Google</Text>
+                  <Text style={styles.googleButtonText}>
+                    Sign In with Google
+                  </Text>
                 </>
               )}
             </TouchableOpacity>
@@ -272,7 +328,8 @@ export default function LoginScreen() {
             <View style={styles.signupContainer}>
               <Text style={styles.signupText}>Don&apos;t have an account?</Text>
               <TouchableOpacity
-                onPress={() => router.replace("/Screen/Auth/SignupScreen")}
+                onPress={onNavigateToSignup}
+                activeOpacity={0.7}
               >
                 <Text style={styles.signupLink}> Sign Up</Text>
               </TouchableOpacity>

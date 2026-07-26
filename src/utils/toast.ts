@@ -1,6 +1,6 @@
 import Toast from "react-native-toast-message";
 
-type ToastType = "success" | "error" | "info";
+type ToastType = "success" | "error" | "info" | "warning";
 
 export const showToast = (type: ToastType, message: string) => {
   let backgroundColor: string;
@@ -12,8 +12,11 @@ export const showToast = (type: ToastType, message: string) => {
     case "error":
       backgroundColor = "#FF4444"; // Red
       break;
+    case "warning":
+      backgroundColor = "#F59E0B"; // Amber
+      break;
     case "info":
-      backgroundColor = "#FFD700"; // Yellow
+      backgroundColor = "#60A5FA"; // Blue
       break;
   }
 
@@ -24,9 +27,9 @@ export const showToast = (type: ToastType, message: string) => {
         ? "Success"
         : type === "error"
           ? "Error"
-          : type === "info"
-            ? "Delete"
-            : "warning",
+          : type === "warning"
+            ? "Warning"
+            : "Info",
     text2: message,
     props: { backgroundColor },
     position: "top",

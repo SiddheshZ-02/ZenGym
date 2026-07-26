@@ -1,4 +1,5 @@
 import { createThemedStyles } from "@/constants/responsive";
+import { useScreenGuard } from "@/services/screenCaptureGuard";
 import { useAuthStore } from "@/store/authStore";
 import { useProfileStore } from "@/store/profileStore";
 import { showToast } from "@/utils/toast";
@@ -185,6 +186,16 @@ const ProfileScreen = () => {
   const [deleting, setDeleting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
+
+  useScreenGuard({
+    preventCapture: true,
+    onCaptureDetected: () => {
+      showToast(
+        "warning",
+        "Profile page is personal — screenshot / recording blocked.",
+      );
+    },
+  });
 
   const onRefresh = async () => {
     setRefreshing(true);

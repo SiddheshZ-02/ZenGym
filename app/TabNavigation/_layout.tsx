@@ -1,16 +1,31 @@
-import { useDataStore } from "@/store/dataStore";
 import { useResponsive } from "@/constants/responsive";
+import { useAuthStore } from "@/store/authStore";
+import { useDataStore } from "@/store/dataStore";
 import FontAwesome5 from "@expo/vector-icons/FontAwesome5";
-import { Tabs } from "expo-router";
+import { Tabs, useRouter } from "expo-router";
 import React, { useEffect } from "react";
-import { StyleSheet, TouchableOpacity, View, Text } from "react-native";
+import {
+    ActivityIndicator,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import * as NavigationBar from "expo-navigation-bar";
 
 const TabsLayout = () => {
+  const router = useRouter();
+  const { session, initialized } = useAuthStore();
   const workoutCount = useDataStore((state) => state.workoutList.length);
   const { spacing, ms, radius, isSmallPhone } = useResponsive();
   const insets = useSafeAreaInsets();
+
+  useEffect(() => {
+    if (!initialized) return;
+    if (!session) {
+      router.replace("/Screen/Auth/LoginScreen");
+    }
+  }, [initialized, session, router]);
 
   const tabBarBottom = insets.bottom + spacing.sm;
   const tabBarHorizontalPadding = isSmallPhone ? spacing.xl : spacing.xxl;
@@ -18,8 +33,33 @@ const TabsLayout = () => {
   const iconSize = isSmallPhone ? ms(20) : ms(22);
   const badgeSize = isSmallPhone ? spacing.md : spacing.lg;
 
+  if (!initialized) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: "#000",
+          justifyContent: "center",
+          alignItems: "center",
+        }}
+      >
+        <ActivityIndicator size="large" color="#32CD32" />
+      </View>
+    );
+  }
 
-
+  if (!session) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: "#000",
+          justifyContent: "center",
+          alignItems: "center",
+        }}
+      />
+    );
+  }
 
   return (
     <Tabs

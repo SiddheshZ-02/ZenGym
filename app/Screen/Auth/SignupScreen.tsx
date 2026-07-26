@@ -1,9 +1,15 @@
 import { createThemedStyles } from "@/constants/responsive";
+import { useScreenGuard } from "@/services/screenCaptureGuard";
 import { useAuthStore } from "@/store/authStore";
 import { showToast } from "@/utils/toast";
+import {
+    passwordSchema,
+    validateEmail,
+    validateSignUpFields,
+} from "@/utils/validation";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
     ActivityIndicator,
     Image,
@@ -17,6 +23,26 @@ import {
     View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+
+function RequirementRow({ label, ok }: { label: string; ok: boolean }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <Ionicons
+        name={ok ? "checkmark-circle" : "ellipse-outline"}
+        size={14}
+        color={ok ? "#32CD32" : "#666"}
+      />
+      <Text
+        style={{
+          fontSize: 12,
+          color: ok ? "#32CD32" : "#888",
+        }}
+      >
+        {label}
+      </Text>
+    </View>
+  );
+}
 
 const useStyles = createThemedStyles((_, responsive) => {
   const {
@@ -74,6 +100,22 @@ const useStyles = createThemedStyles((_, responsive) => {
       marginBottom: spacing.md,
       color: "#fff",
       fontSize: fontSizes.md,
+    },
+    inputError: {
+      borderWidth: 1.5,
+      borderColor: "#FF4444",
+      marginBottom: spacing.xs,
+    },
+    fieldError: {
+      color: "#FF6B6B",
+      fontSize: fontSizes.sm,
+      marginBottom: spacing.md,
+      paddingHorizontal: spacing.xs,
+    },
+    requirementsBox: {
+      marginBottom: spacing.md,
+      paddingHorizontal: spacing.sm,
+      gap: 4,
     },
     passwordContainer: {
       flexDirection: "row",
@@ -160,36 +202,67 @@ export default function SignupScreen() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [passwordTouched, setPasswordTouched] = useState(false);
   const router = useRouter();
   const { signUp, signInWithGoogle, loading } = useAuthStore();
   const styles = useStyles();
 
-  const handleSignup = async () => {
-    if (!email || !password || !confirmPassword) {
-      showToast("error", "Please fill in all fields");
+  useScreenGuard({
+    preventCapture: true,
+    onCaptureDetected: () => {
+      showToast(
+        "warning",
+        "Content is private — screenshot / recording blocked.",
+      );
+    },
+  });
+
+  const emailError = useMemo(() => {
+    if (!emailTouched) return undefined;
+    const res = validateEmail(email);
+    return res.valid ? undefined : res.message;
+  }, [email, emailTouched]);
+
+  const passwordRequirements = useMemo(() => {
+    const parse = passwordSchema.safeParse(password);
+    const issues = parse.success
+      ? []
+      : parse.error.issues.map((i) => i.message);
+    const hasLength = password.length >= 12;
+    const hasUpper = /[A-Z]/.test(password);
+    const hasLower = /[a-z]/.test(password);
+    const hasNumber = /\d/.test(password);
+    const hasSpecial = /[^A-Za-z0-9]/.test(password);
+    return {
+      issues: passwordTouched ? issues : [],
+      hasLength,
+      hasUpper,
+      hasLower,
+      hasNumber,
+      hasSpecial,
+    };
+  }, [password, passwordTouched]);
+
+  const handleSignup = useCallback(async () => {
+    const fieldCheck = validateSignUpFields(email, password, confirmPassword);
+    if (!fieldCheck.valid) {
+      showToast("error", fieldCheck.message ?? "Please check your inputs");
+      setEmailTouched(true);
+      setPasswordTouched(true);
       return;
     }
 
-    if (password !== confirmPassword) {
-      showToast("error", "Passwords do not match");
-      return;
-    }
-
-    if (password.length < 6) {
-      showToast("error", "Password must be at least 6 characters");
-      return;
-    }
-
-    const { error } = await signUp(email, password);
+    const { error } = await signUp(email.trim(), password);
     if (!error) {
       showToast("success", "Account created successfully!");
       router.replace("/Screen/Auth/LoginScreen");
     } else {
       showToast("error", error.message);
     }
-  };
+  }, [email, password, confirmPassword, signUp, router]);
 
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = useCallback(async () => {
     const { error } = await signInWithGoogle();
     if (!error) {
       showToast("success", "Signed up with Google successfully!");
@@ -197,7 +270,21 @@ export default function SignupScreen() {
     } else {
       showToast("error", error.message);
     }
-  };
+  }, [signInWithGoogle, router]);
+
+  const toggleShowPassword = useCallback(() => {
+    setShowPassword((prev) => !prev);
+  }, []);
+
+  const toggleShowConfirmPassword = useCallback(() => {
+    setShowConfirmPassword((prev) => !prev);
+  }, []);
+
+  const onEmailBlur = useCallback(() => setEmailTouched(true), []);
+  const onPasswordBlur = useCallback(() => setPasswordTouched(true), []);
+  const onNavigateToLogin = useCallback(() => {
+    router.replace("/Screen/Auth/LoginScreen");
+  }, [router]);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -218,26 +305,42 @@ export default function SignupScreen() {
             <Text style={styles.subtitle}>Join ZenGym today</Text>
 
             <TextInput
-              style={styles.input}
+              style={[styles.input, emailError ? styles.inputError : null]}
               placeholder="Email"
               value={email}
               onChangeText={setEmail}
+              onBlur={onEmailBlur}
               autoCapitalize="none"
               keyboardType="email-address"
               placeholderTextColor="#888"
+              textContentType="emailAddress"
+              autoComplete="email"
             />
+            {emailError ? (
+              <Text style={styles.fieldError}>{emailError}</Text>
+            ) : null}
 
-            <View style={styles.passwordContainer}>
+            <View
+              style={[
+                styles.passwordContainer,
+                passwordRequirements.issues.length > 0
+                  ? styles.inputError
+                  : null,
+              ]}
+            >
               <TextInput
                 style={styles.passwordInput}
                 placeholder="Password"
                 value={password}
                 onChangeText={setPassword}
+                onBlur={onPasswordBlur}
                 secureTextEntry={!showPassword}
                 placeholderTextColor="#888"
+                textContentType="newPassword"
+                autoComplete="password-new"
               />
               <TouchableOpacity
-                onPress={() => setShowPassword(!showPassword)}
+                onPress={toggleShowPassword}
                 style={styles.eyeButton}
               >
                 <Ionicons
@@ -246,6 +349,28 @@ export default function SignupScreen() {
                   color="#888"
                 />
               </TouchableOpacity>
+            </View>
+            <View style={styles.requirementsBox}>
+              <RequirementRow
+                label="12+ characters"
+                ok={passwordRequirements.hasLength}
+              />
+              <RequirementRow
+                label="Uppercase letter"
+                ok={passwordRequirements.hasUpper}
+              />
+              <RequirementRow
+                label="Lowercase letter"
+                ok={passwordRequirements.hasLower}
+              />
+              <RequirementRow
+                label="Number"
+                ok={passwordRequirements.hasNumber}
+              />
+              <RequirementRow
+                label="Special character"
+                ok={passwordRequirements.hasSpecial}
+              />
             </View>
 
             <View style={styles.passwordContainer}>
@@ -256,9 +381,13 @@ export default function SignupScreen() {
                 onChangeText={setConfirmPassword}
                 secureTextEntry={!showConfirmPassword}
                 placeholderTextColor="#888"
+                textContentType="newPassword"
+                autoComplete="password-new"
+                returnKeyType="done"
+                onSubmitEditing={handleSignup}
               />
               <TouchableOpacity
-                onPress={() => setShowConfirmPassword(!showConfirmPassword)}
+                onPress={toggleShowConfirmPassword}
                 style={styles.eyeButton}
               >
                 <Ionicons
@@ -273,6 +402,7 @@ export default function SignupScreen() {
               style={styles.button}
               onPress={handleSignup}
               disabled={loading}
+              activeOpacity={0.85}
             >
               {loading ? (
                 <ActivityIndicator color="#32CD32" />
@@ -291,22 +421,23 @@ export default function SignupScreen() {
               style={styles.googleButton}
               onPress={handleGoogleSignIn}
               disabled={loading}
+              activeOpacity={0.85}
             >
               {loading ? (
                 <ActivityIndicator color="#13c516ff" />
               ) : (
                 <>
                   <Ionicons name="logo-google" size={24} color="#13c516ff" />
-                  <Text style={styles.googleButtonText}>Sign Up with Google</Text>
+                  <Text style={styles.googleButtonText}>
+                    Sign Up with Google
+                  </Text>
                 </>
               )}
             </TouchableOpacity>
 
             <View style={styles.loginContainer}>
               <Text style={styles.loginText}>Already have an account?</Text>
-              <TouchableOpacity
-                onPress={() => router.replace("/Screen/Auth/LoginScreen")}
-              >
+              <TouchableOpacity onPress={onNavigateToLogin} activeOpacity={0.7}>
                 <Text style={styles.loginLink}> Sign In</Text>
               </TouchableOpacity>
             </View>

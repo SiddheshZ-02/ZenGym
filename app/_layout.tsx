@@ -1,12 +1,27 @@
+import { AuthRouteGuard } from "@/components/AuthRouteGuard";
 import NetworkStatusAlert from "@/components/NetworkStatusAlert";
+import { SecurityOverlay } from "@/components/SecurityOverlay";
 import { AppSystemProvider } from "@/constants/responsive";
+import {
+  setGlobalScreenCapturePolicy,
+  subscribeToCaptureChanges,
+} from "@/services/screenCaptureGuard";
 import { useAuthStore } from "@/store/authStore";
+import { useRootTrustStore } from "@/store/securityStore";
+import { showToast } from "@/utils/toast";
 import * as NavigationBar from "expo-navigation-bar";
 import * as Notifications from "expo-notifications";
 import { router, Stack } from "expo-router";
-import React, { Component, ReactNode, useEffect, useRef } from "react";
+import React, {
+  Component,
+  ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+} from "react";
 import {
   AppState,
+  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -87,10 +102,30 @@ const errorStyles = StyleSheet.create({
   },
 });
 
+const INACTIVITY_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
+
 const App = () => {
-  const { initializeAuth } = useAuthStore();
+  const { initializeAuth, session, signOut } = useAuthStore();
+  const { verifyDeviceTrust, setIsRecordingOrScreenshot } = useRootTrustStore();
   const appState = useRef(AppState.currentState);
   const notificationSub = useRef<any>(null);
+  const securityWiredRef = useRef(false);
+  const idleTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const resetIdleTimeout = useCallback(() => {
+    if (!session) return;
+    if (idleTimeoutRef.current) {
+      clearTimeout(idleTimeoutRef.current);
+    }
+    idleTimeoutRef.current = setTimeout(async () => {
+      try {
+        await signOut();
+        showToast("info", "You were signed out due to inactivity.");
+      } catch {
+        showToast("warning", "Session expired due to inactivity.");
+      }
+    }, INACTIVITY_TIMEOUT_MS);
+  }, [session, signOut]);
 
   useEffect(() => {
     // Global error handler to catch "Unable to activate keep awake"
@@ -112,12 +147,25 @@ const App = () => {
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (nextAppState) => {
       appState.current = nextAppState;
+      if (nextAppState === "active") {
+        verifyDeviceTrust().catch(() => undefined);
+        resetIdleTimeout();
+      }
     });
 
     return () => {
       subscription.remove();
     };
-  }, []);
+  }, [resetIdleTimeout, verifyDeviceTrust]);
+
+  useEffect(() => {
+    resetIdleTimeout();
+    return () => {
+      if (idleTimeoutRef.current) {
+        clearTimeout(idleTimeoutRef.current);
+      }
+    };
+  }, [resetIdleTimeout]);
 
   useEffect(() => {
     const navigateFromNotification = (response?: any) => {
@@ -134,7 +182,7 @@ const App = () => {
         if (last?.notification) {
           navigateFromNotification(last);
         }
-      } catch (e) {
+      } catch {
         // ignore
       }
 
@@ -152,7 +200,7 @@ const App = () => {
     return () => {
       try {
         notificationSub.current?.remove?.();
-      } catch (e) {
+      } catch {
         // noop
       }
     };
@@ -170,24 +218,59 @@ const App = () => {
     setupNavigationBar();
   }, []);
 
+  useEffect(() => {
+    if (securityWiredRef.current) return;
+    securityWiredRef.current = true;
+
+    setGlobalScreenCapturePolicy("always");
+
+    const unsubscribeCapture = subscribeToCaptureChanges((active) => {
+      setIsRecordingOrScreenshot(active);
+      if (active && Platform.OS === "ios") {
+        showToast(
+          "warning",
+          "Recording or screenshot detected — hiding sensitive content.",
+        );
+      }
+      resetIdleTimeout();
+    });
+
+    verifyDeviceTrust().catch(() => undefined);
+
+    return () => {
+      unsubscribeCapture?.();
+    };
+  }, [resetIdleTimeout, setIsRecordingOrScreenshot, verifyDeviceTrust]);
+
   return (
     <ErrorBoundary>
       <SafeAreaProvider>
         <AppSystemProvider>
-          <NetworkStatusAlert />
-          <Stack screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="index" />
-            <Stack.Screen name="Screen/Auth/index" />
-            <Stack.Screen name="Screen/Auth/LoginScreen" />
-            <Stack.Screen name="Screen/Auth/SignupScreen" />
-            <Stack.Screen name="TabNavigation" />
-            <Stack.Screen name="Screen/BodyPart/BodyPartScreen" />
-            <Stack.Screen name="Screen/ExerciseDetails/ExerciseDetailsScreen" />
-            <Stack.Screen name="Screen/Profile/ProfileScreen" />
-            <Stack.Screen name="Screen/Products/ProductsScreen" />
-            <Stack.Screen name="Screen/Plans/PlansScreen" />
-          </Stack>
-          <Toast />
+          <View
+            style={{ flex: 1 }}
+            onStartShouldSetResponderCapture={() => {
+              resetIdleTimeout();
+              return false;
+            }}
+          >
+            <AuthRouteGuard>
+              <SecurityOverlay />
+              <NetworkStatusAlert />
+              <Stack screenOptions={{ headerShown: false }}>
+                <Stack.Screen name="index" />
+                <Stack.Screen name="Screen/Auth/index" />
+                <Stack.Screen name="Screen/Auth/LoginScreen" />
+                <Stack.Screen name="Screen/Auth/SignupScreen" />
+                <Stack.Screen name="TabNavigation" />
+                <Stack.Screen name="Screen/BodyPart/BodyPartScreen" />
+                <Stack.Screen name="Screen/ExerciseDetails/ExerciseDetailsScreen" />
+                <Stack.Screen name="Screen/Profile/ProfileScreen" />
+                <Stack.Screen name="Screen/Products/ProductsScreen" />
+                <Stack.Screen name="Screen/Plans/PlansScreen" />
+              </Stack>
+            </AuthRouteGuard>
+            <Toast />
+          </View>
         </AppSystemProvider>
       </SafeAreaProvider>
     </ErrorBoundary>

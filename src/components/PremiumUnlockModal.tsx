@@ -1,3 +1,4 @@
+import { useScreenGuard } from "@/services/screenCaptureGuard";
 import { FontAwesome } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import React from "react";
@@ -25,8 +26,16 @@ export default function PremiumUnlockModal({
   onWatch,
   title = "Watch Ad",
 }: Props) {
+  useScreenGuard({
+    preventCapture: visible,
+  });
   return (
-    <Modal animationType="fade" transparent visible={visible}>
+    <Modal
+      animationType="fade"
+      transparent
+      visible={visible}
+      onRequestClose={onRequestClose}
+    >
       <View style={styles.overlay}>
         <View style={styles.card}>
           <Text style={styles.heading}>Unlock Premium Workout</Text>

@@ -1,5 +1,5 @@
+import { createSecureJSONStorage } from "@/services/secureStorage";
 import { supabase } from "@/services/supabaseClient";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   GoogleSignin,
   statusCodes,
@@ -8,9 +8,8 @@ import { AuthError, Session, User } from "@supabase/supabase-js";
 import * as WebBrowser from "expo-web-browser";
 import { Platform } from "react-native";
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
 
-// Configure Google Sign-In
 GoogleSignin.configure({
   webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
   scopes: [
@@ -19,9 +18,46 @@ GoogleSignin.configure({
   ],
 });
 
-// Lazy import to avoid require cycle
 const getDataStore = () => require("./dataStore").useDataStore;
 const getProfileStore = () => require("./profileStore").useProfileStore;
+
+const GENERIC_AUTH_ERROR = "Invalid email or password";
+const GENERIC_ACTION_ERROR = "Something went wrong. Please try again.";
+
+function sanitizeAuthErrorMessage(
+  err: unknown,
+  context: "login" | "signup" | "oauth" | "signout" | "delete",
+): string {
+  if (context === "login") return GENERIC_AUTH_ERROR;
+  if (err instanceof AuthError) {
+    switch (err.status) {
+      case 400:
+        if (context === "signup") return GENERIC_ACTION_ERROR;
+        return GENERIC_AUTH_ERROR;
+      case 401:
+        return GENERIC_AUTH_ERROR;
+      case 403:
+        return GENERIC_ACTION_ERROR;
+      case 422:
+        if (context === "signup") return "Invalid email format";
+        return GENERIC_ACTION_ERROR;
+      case 429:
+        return "Too many attempts. Please try again later.";
+      default:
+        return GENERIC_ACTION_ERROR;
+    }
+  }
+  return GENERIC_ACTION_ERROR;
+}
+
+function toSafeAuthError(error: AuthError, safeMsg: string): AuthError {
+  try {
+    Object.defineProperty(error, "message", { value: safeMsg, writable: true });
+  } catch {
+    (error as any).message = safeMsg;
+  }
+  return error;
+}
 
 interface AuthState {
   session: Session | null;
@@ -108,8 +144,17 @@ export const useAuthStore = create<AuthState>()(
             password,
             options: { emailRedirectTo: "zengym://auth-callback" },
           });
-          if (error) set({ error: error.message });
-          return { error };
+          if (error) {
+            const safeMsg = sanitizeAuthErrorMessage(error, "signup");
+            console.error(
+              "SignUp error (raw, server-only):",
+              error.message,
+              error.status,
+            );
+            set({ error: safeMsg });
+            return { error: toSafeAuthError(error, safeMsg) };
+          }
+          return { error: null };
         } finally {
           set({ loading: false });
         }
@@ -122,8 +167,17 @@ export const useAuthStore = create<AuthState>()(
             email,
             password,
           });
-          if (error) set({ error: error.message });
-          return { error };
+          if (error) {
+            const safeMsg = sanitizeAuthErrorMessage(error, "login");
+            console.error(
+              "SignIn error (raw, server-only):",
+              error.message,
+              error.status,
+            );
+            set({ error: safeMsg });
+            return { error: toSafeAuthError(error, safeMsg) };
+          }
+          return { error: null };
         } finally {
           set({ loading: false });
         }
@@ -147,8 +201,10 @@ export const useAuthStore = create<AuthState>()(
             });
 
             if (error) {
-              set({ error: error.message });
-              return { error };
+              const safeMsg = sanitizeAuthErrorMessage(error, "oauth");
+              console.error("Google sign-in web error (raw):", error.message);
+              set({ error: safeMsg });
+              return { error: toSafeAuthError(error, safeMsg) };
             }
 
             if (data?.url) {
@@ -162,11 +218,18 @@ export const useAuthStore = create<AuthState>()(
                   new URL(result.url).searchParams.get("code") || "",
                 );
                 if (error) {
-                  set({ error: error.message });
-                  return { error };
+                  const safeMsg = sanitizeAuthErrorMessage(error, "oauth");
+                  console.error(
+                    "OAuth code exchange error (raw):",
+                    error.message,
+                  );
+                  set({ error: safeMsg });
+                  return { error: toSafeAuthError(error, safeMsg) };
                 }
               } else {
-                return { error: { message: "Sign-in cancelled" } as AuthError };
+                return {
+                  error: new AuthError("Sign-in cancelled", 400) as AuthError,
+                };
               }
             }
           } else {
@@ -175,14 +238,14 @@ export const useAuthStore = create<AuthState>()(
             // Clear any existing sign-in to force account picker
             try {
               await GoogleSignin.signOut();
-            } catch (e) {
+            } catch {
               // Ignore errors if no user was signed in
             }
             const userInfo = await GoogleSignin.signIn();
 
             if (!userInfo.data?.idToken) {
               return {
-                error: { message: "No ID token received" } as AuthError,
+                error: new AuthError("No ID token received", 400) as AuthError,
               };
             }
 
@@ -192,8 +255,13 @@ export const useAuthStore = create<AuthState>()(
             });
 
             if (error) {
-              set({ error: error.message });
-              return { error };
+              const safeMsg = sanitizeAuthErrorMessage(error, "oauth");
+              console.error(
+                "Native Google sign-in error (raw):",
+                error.message,
+              );
+              set({ error: safeMsg });
+              return { error: toSafeAuthError(error, safeMsg) };
             }
           }
           return { error: null };
@@ -208,7 +276,7 @@ export const useAuthStore = create<AuthState>()(
           } else if (err.message) {
             errorMessage = err.message;
           }
-          const error = { message: errorMessage } as AuthError;
+          const error = new AuthError(errorMessage, 400) as AuthError;
           set({ error: error.message });
           return { error };
         } finally {
@@ -231,8 +299,9 @@ export const useAuthStore = create<AuthState>()(
 
           const { error } = await supabase.auth.signOut();
           if (error) {
-            console.error("Sign out error:", error);
-            set({ error: error.message });
+            const safeMsg = sanitizeAuthErrorMessage(error, "signout");
+            console.error("Sign out error (raw):", error.message);
+            set({ error: safeMsg });
           }
           set({ session: null, user: null });
           getProfileStore().getState().clearProfile();
@@ -286,9 +355,19 @@ export const useAuthStore = create<AuthState>()(
       clearError: () => set({ error: null }),
     }),
     {
-      name: "auth-storage",
-      storage: createJSONStorage(() => AsyncStorage),
-      partialize: (state) => ({ session: state.session, user: state.user }),
+      name: "auth-storage-secure",
+      storage: createSecureJSONStorage() as unknown as Parameters<
+        typeof persist<AuthState>
+      >[1] extends infer T
+        ? T extends { storage?: infer S }
+          ? S
+          : never
+        : never,
+      partialize: (state) =>
+        ({
+          session: state.session,
+          user: state.user,
+        }) as unknown as AuthState,
     },
   ),
 );
