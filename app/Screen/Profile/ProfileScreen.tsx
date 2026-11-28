@@ -361,7 +361,7 @@ const ProfileScreen = () => {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await fetchProfile();
+    await fetchProfile(true);
     setRefreshing(false);
   };
 

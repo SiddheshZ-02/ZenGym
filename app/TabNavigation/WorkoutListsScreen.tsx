@@ -419,7 +419,7 @@ const WorkoutListsScreen = () => {
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await Promise.all([fetchWorkoutList(), fetchReminderSetting()]);
+    await Promise.all([fetchWorkoutList(true), fetchReminderSetting(true)]);
     setRefreshing(false);
   }, [fetchWorkoutList, fetchReminderSetting]);
 

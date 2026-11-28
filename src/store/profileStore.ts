@@ -1,9 +1,17 @@
 import { supabase } from "@/services/supabaseClient";
 import { validateUsername } from "@/utils/validation";
+import {
+  createApiCacheKey,
+  dedupeApiRequest,
+  isApiCacheFresh,
+  readApiCache,
+  writeApiCache,
+} from "./apiCache";
 import { Alert } from "react-native";
 import { create } from "zustand";
 
 const getAuthStore = () => require("./authStore").useAuthStore;
+const PROFILE_CACHE_MAX_AGE = 5 * 60 * 1000;
 
 export interface Profile {
   id: number;
@@ -18,7 +26,7 @@ interface ProfileState {
   loading: boolean;
   uploading: boolean;
   error: string | null;
-  fetchProfile: () => Promise<void>;
+  fetchProfile: (forceRefresh?: boolean) => Promise<void>;
   updateUsername: (username: string) => Promise<{ error: string | null }>;
   uploadAvatar: (uri: string) => Promise<{ error: string | null }>;
   clearProfile: () => void;
@@ -32,30 +40,48 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
   uploading: false,
   error: null,
 
-  fetchProfile: async () => {
+  fetchProfile: async (forceRefresh = false) => {
     const user = getAuthStore().getState().user;
     if (!user) {
-      set({ profile: null });
+      set({ profile: null, loading: false });
       return;
     }
 
-    set({ loading: true, error: null });
-    try {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("id, user_id, username, avatar_url, created_at")
-        .eq("user_id", user.id)
-        .maybeSingle();
+    const cacheKey = createApiCacheKey("user", user.id, "profile");
+    const cached = await readApiCache<Profile | null>(cacheKey);
+    if (getAuthStore().getState().user?.id !== user.id) return;
 
-      if (error) throw error;
-      if (!data) {
-        set({ profile: null, loading: false });
+    if (cached) {
+      set({ profile: cached.value, loading: false, error: null });
+      if (!forceRefresh && isApiCacheFresh(cached, PROFILE_CACHE_MAX_AGE)) {
         return;
       }
-      set({ profile: data, loading: false });
+    } else {
+      set({ loading: get().profile === null, error: null });
+    }
+
+    try {
+      const profile = await dedupeApiRequest(cacheKey, async () => {
+        const { data, error } = await supabase
+          .from("profiles")
+          .select("id, user_id, username, avatar_url, created_at")
+          .eq("user_id", user.id)
+          .maybeSingle();
+
+        if (error) throw error;
+        const result = data as Profile | null;
+        if (getAuthStore().getState().user?.id === user.id) {
+          await writeApiCache(cacheKey, result);
+        }
+        return result;
+      });
+      if (getAuthStore().getState().user?.id !== user.id) return;
+      set({ profile, loading: false, error: null });
     } catch (error: any) {
       console.error("Error fetching profile:", error);
-      set({ error: error.message, loading: false });
+      if (getAuthStore().getState().user?.id === user.id) {
+        set({ error: error.message, loading: false });
+      }
       Alert.alert(
         "Network Error",
         "Failed to load profile. Please check your internet connection.",
@@ -87,7 +113,13 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
       if (updateError) throw updateError;
 
       if (updatedData) {
-        set({ profile: updatedData, loading: false });
+        if (getAuthStore().getState().user?.id === user.id) {
+          set({ profile: updatedData, loading: false });
+          await writeApiCache(
+            createApiCacheKey("user", user.id, "profile"),
+            updatedData,
+          );
+        }
         return { error: null };
       }
 
@@ -98,7 +130,13 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
         .maybeSingle();
 
       if (insertError) throw insertError;
-      set({ profile: insertedData, loading: false });
+      if (getAuthStore().getState().user?.id === user.id) {
+        set({ profile: insertedData, loading: false });
+        await writeApiCache(
+          createApiCacheKey("user", user.id, "profile"),
+          insertedData,
+        );
+      }
       return { error: null };
     } catch (error: any) {
       console.error("Error updating username:", error);
@@ -163,7 +201,13 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
       if (updateError) throw updateError;
 
       if (updatedData) {
-        set({ profile: updatedData, uploading: false });
+        if (getAuthStore().getState().user?.id === user.id) {
+          set({ profile: updatedData, uploading: false });
+          await writeApiCache(
+            createApiCacheKey("user", user.id, "profile"),
+            updatedData,
+          );
+        }
         return { error: null };
       }
 
@@ -174,7 +218,13 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
         .maybeSingle();
 
       if (insertError) throw insertError;
-      set({ profile: insertedData, uploading: false });
+      if (getAuthStore().getState().user?.id === user.id) {
+        set({ profile: insertedData, uploading: false });
+        await writeApiCache(
+          createApiCacheKey("user", user.id, "profile"),
+          insertedData,
+        );
+      }
       return { error: null };
     } catch (error: any) {
       console.error("Error uploading avatar:", error);

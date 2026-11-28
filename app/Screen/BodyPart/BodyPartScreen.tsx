@@ -39,7 +39,7 @@ const BodyPartScreen = () => {
 
   const router = useRouter();
   const { name } = useLocalSearchParams();
-  const { exercises, loading, fetchExercises } = useDataStore();
+  const { exercises, exercisesLoading, fetchExercises } = useDataStore();
   const styles = useStyles();
 
   // Load unlocks
@@ -132,7 +132,7 @@ const BodyPartScreen = () => {
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    if (name) await fetchExercises(name as string);
+    if (name) await fetchExercises(name as string, true);
     setRefreshing(false);
   }, [name, fetchExercises]);
 
@@ -185,7 +185,7 @@ const BodyPartScreen = () => {
           </View>
         </View>
 
-        {loading ? (
+        {exercisesLoading ? (
           <ScrollView contentContainerStyle={styles.listContent}>
             <SkeletonPulse>
               {Array.from({ length: 5 }, (_, index) => (

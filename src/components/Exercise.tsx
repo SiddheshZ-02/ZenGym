@@ -100,7 +100,7 @@ const useStyles = createThemedStyles((_, responsive) => {
 
 const Exercise = ({ ListHeaderComponent }: ExerciseProps) => {
   const router = useRouter();
-  const { bodyParts, loading, fetchBodyParts } = useDataStore();
+  const { bodyParts, bodyPartsLoading, fetchBodyParts } = useDataStore();
   const styles = useStyles();
   const { SCREEN, containerMaxWidth } = useResponsive();
   const columns = useAdaptiveValue(2, 3);
@@ -109,7 +109,7 @@ const Exercise = ({ ListHeaderComponent }: ExerciseProps) => {
   // ALL HOOKS MUST BE DEFINED BEFORE EARLY RETURNS
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await fetchBodyParts();
+    await fetchBodyParts(true);
     setRefreshing(false);
   }, [fetchBodyParts]);
 
@@ -163,7 +163,7 @@ const Exercise = ({ ListHeaderComponent }: ExerciseProps) => {
 
   const renderItem = useCallback(
     ({ item }: { item: any }) => {
-      if (loading) {
+      if (bodyPartsLoading) {
         return (
           <View style={[styles.bodyPartTouch, { width: cardWidth }]}>
             <SkeletonPulse style={{ flex: 1 }}>
@@ -210,14 +210,14 @@ const Exercise = ({ ListHeaderComponent }: ExerciseProps) => {
       styles.skeletonLabel,
       cardWidth,
       handleBodyPart,
-      loading,
+      bodyPartsLoading,
     ],
   );
 
   return (
     <FlatList
       data={
-        loading
+        bodyPartsLoading
           ? Array.from({ length: 6 }, (_, index) => ({ id: -index - 1 }))
           : bodyParts
       }

@@ -2,9 +2,22 @@ import { supabase } from "@/services/supabaseClient";
 import { AuthError, Session, User } from "@supabase/supabase-js";
 import { Platform } from "react-native";
 import { create } from "zustand";
+import { clearUserApiCache } from "./apiCache";
 
 const getDataStore = () => require("./dataStore").useDataStore;
 const getProfileStore = () => require("./profileStore").useProfileStore;
+const getNotificationStore = () => require("./notificationStore").useNotificationStore;
+
+function clearUserData(userId?: string) {
+  getDataStore().setState({
+    workoutList: [],
+    workoutListLoaded: false,
+    workoutLoading: false,
+  });
+  getProfileStore().getState().clearProfile();
+  getNotificationStore().getState().clearReminderSetting();
+  if (userId) void clearUserApiCache(userId);
+}
 
 async function getNativeGoogleSignin() {
   if (Platform.OS === "web") return null;
@@ -116,7 +129,10 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       set({ session, user, initialized: true });
 
       if (userId === lastFetchedUserId) return;
+      const previousUserId = lastFetchedUserId;
       lastFetchedUserId = userId;
+
+      if (previousUserId) clearUserData(previousUserId);
 
       if (userId) {
         void Promise.resolve()
@@ -132,12 +148,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         return;
       }
 
-      getDataStore().setState({
-        workoutList: [],
-        workoutListLoaded: false,
-        workoutLoading: false,
-      });
-      getProfileStore().getState().clearProfile();
+      clearUserData();
     };
 
     const {
@@ -303,6 +314,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   },
 
   signOut: async (redirectTo = "/Screen/Auth/LoginScreen") => {
+    const previousUserId = get().user?.id;
     set({ loading: true, error: null, unauthenticatedRedirect: redirectTo });
     try {
       // Sign out of Google first if we're on native
@@ -324,7 +336,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         set({ error: safeMsg });
       }
       set({ session: null, user: null });
-      getProfileStore().getState().clearProfile();
+      clearUserData(previousUserId);
     } catch (error) {
       console.error("Sign out error:", error);
     } finally {

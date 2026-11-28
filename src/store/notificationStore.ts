@@ -10,10 +10,18 @@ import {
 } from "@/services/ReminderServices";
 import type { LocalReminderSchedule } from "@/services/ReminderServices";
 import { supabase } from "@/services/supabaseClient";
+import {
+  createApiCacheKey,
+  dedupeApiRequest,
+  isApiCacheFresh,
+  readApiCache,
+  writeApiCache,
+} from "./apiCache";
 import { Alert, Linking } from "react-native";
 import { create } from "zustand";
 
 const getAuthStore = () => require("./authStore").useAuthStore;
+const REMINDER_CACHE_MAX_AGE = 5 * 60 * 1000;
 
 export interface WorkoutReminderSetting {
   id: number;
@@ -29,7 +37,7 @@ interface NotificationState {
   loading: boolean;
   syncing: boolean;
   error: string | null;
-  fetchReminderSetting: () => Promise<void>;
+  fetchReminderSetting: (forceRefresh?: boolean) => Promise<void>;
   enableReminder: (
     hour: number,
     minute: number,
@@ -124,33 +132,27 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
   syncing: false,
   error: null,
 
-  fetchReminderSetting: async () => {
+  fetchReminderSetting: async (forceRefresh = false) => {
     const user = getAuthStore().getState().user;
     if (!user) {
       set({ setting: null, loading: false, error: null });
       return;
     }
-    if (get().loading || get().syncing) return;
+    if (get().syncing) return;
 
-    set({ loading: true, error: null });
-    try {
-      const { data, error } = await supabase
-        .from("workout_reminder_settings")
-        .select("*")
-        .eq("user_id", user.id)
-        .maybeSingle();
-      if (error) throw error;
+    const cacheKey = createApiCacheKey("user", user.id, "reminder-setting");
+    const cached =
+      await readApiCache<WorkoutReminderSetting | null>(cacheKey);
+    if (getAuthStore().getState().user?.id !== user.id) return;
 
-      const setting = data
-        ? ({
-            ...data,
-            reminder_days:
-              data.reminder_days ?? Object.keys(data.notification_ids ?? {}),
-            notification_ids: data.notification_ids ?? {},
-          } as WorkoutReminderSetting)
-        : null;
+    const applySetting = async (
+      setting: WorkoutReminderSetting | null,
+      persist = true,
+    ): Promise<void> => {
+      if (getAuthStore().getState().user?.id !== user.id) return;
       set({ setting });
 
+      let normalizedSetting = setting;
       if (!setting?.is_enabled) {
         const localSchedule = await loadLocalReminderSchedule(user.id);
         await cancelNotificationIds(
@@ -167,16 +169,61 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
             .update({ notification_ids: {} })
             .eq("user_id", user.id);
           if (clearError) throw clearError;
-          set({
-            setting: { ...setting, notification_ids: {} },
-          });
+          normalizedSetting = { ...setting, notification_ids: {} };
         }
       }
 
-      set({ loading: false });
+      if (getAuthStore().getState().user?.id === user.id) {
+        set({ setting: normalizedSetting });
+        if (persist || normalizedSetting !== setting) {
+          await writeApiCache(cacheKey, normalizedSetting);
+        }
+      }
+    };
+
+    if (cached) {
+      set({ setting: cached.value, loading: false, error: null });
+      if (!forceRefresh && isApiCacheFresh(cached, REMINDER_CACHE_MAX_AGE)) {
+        try {
+          await applySetting(cached.value, false);
+        } catch (error) {
+          console.error("Error reconciling cached workout reminder:", error);
+          set({ error: getErrorMessage(error) });
+        }
+        return;
+      }
+    } else {
+      set({ loading: true, error: null });
+    }
+
+    try {
+      const setting = await dedupeApiRequest(cacheKey, async () => {
+        const { data, error } = await supabase
+          .from("workout_reminder_settings")
+          .select("*")
+          .eq("user_id", user.id)
+          .maybeSingle();
+        if (error) throw error;
+
+        return data
+          ? ({
+              ...data,
+              reminder_days:
+                data.reminder_days ??
+                Object.keys(data.notification_ids ?? {}),
+              notification_ids: data.notification_ids ?? {},
+            } as WorkoutReminderSetting)
+          : null;
+      });
+      await applySetting(setting);
+      if (getAuthStore().getState().user?.id === user.id) {
+        set({ loading: false, error: null });
+      }
     } catch (error) {
       console.error("Error loading workout reminder:", error);
-      set({ error: getErrorMessage(error), loading: false });
+      if (getAuthStore().getState().user?.id === user.id) {
+        set({ error: getErrorMessage(error), loading: false });
+      }
     }
   },
 
@@ -243,17 +290,21 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       if (error) throw error;
       savedSetting = true;
 
-      set({
-        setting: {
-          id: data.id,
-          user_id: user.id,
-          is_enabled: true,
-          reminder_time: reminderTime,
-          reminder_days: days,
-          notification_ids: {},
-        },
-        error: null,
-      });
+      const setting: WorkoutReminderSetting = {
+        id: data.id,
+        user_id: user.id,
+        is_enabled: true,
+        reminder_time: reminderTime,
+        reminder_days: days,
+        notification_ids: {},
+      };
+      if (getAuthStore().getState().user?.id === user.id) {
+        set({ setting, error: null });
+        await writeApiCache(
+          createApiCacheKey("user", user.id, "reminder-setting"),
+          setting,
+        );
+      }
 
       const oldIds = mergeNotificationIds(
         previousLocalSchedule?.notificationIds,
@@ -360,17 +411,21 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
 
       if (error) throw error;
 
-      set({
-        setting: {
-          id: data.id,
-          user_id: user.id,
-          is_enabled: false,
-          reminder_time: reminderTime,
-          reminder_days: days,
-          notification_ids: {},
-        },
-        error: null,
-      });
+      const setting: WorkoutReminderSetting = {
+        id: data.id,
+        user_id: user.id,
+        is_enabled: false,
+        reminder_time: reminderTime,
+        reminder_days: days,
+        notification_ids: {},
+      };
+      if (getAuthStore().getState().user?.id === user.id) {
+        set({ setting, error: null });
+        await writeApiCache(
+          createApiCacheKey("user", user.id, "reminder-setting"),
+          setting,
+        );
+      }
 
       return true;
     } catch (error) {
@@ -396,12 +451,16 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
         .eq("user_id", user.id);
       if (error) throw error;
 
-      set({
-        setting: existing
-          ? { ...existing, is_enabled: false, notification_ids: {} }
-          : null,
-        error: null,
-      });
+      const setting = existing
+        ? { ...existing, is_enabled: false, notification_ids: {} }
+        : null;
+      if (getAuthStore().getState().user?.id === user.id) {
+        set({ setting, error: null });
+        await writeApiCache(
+          createApiCacheKey("user", user.id, "reminder-setting"),
+          setting,
+        );
+      }
       await cancelNotificationIds(
         mergeNotificationIds(
           (await loadLocalReminderSchedule(user.id))?.notificationIds,

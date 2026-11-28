@@ -1,9 +1,30 @@
 import { supabase } from "@/services/supabaseClient";
+import {
+  createApiCacheKey,
+  dedupeApiRequest,
+  isApiCacheFresh,
+  readApiCache,
+  writeApiCache,
+} from "./apiCache";
 import { Alert } from "react-native";
 import { create } from "zustand";
 
 // Lazy import to avoid require cycle
 const getAuthStore = () => require("./authStore").useAuthStore;
+const CATALOG_CACHE_MAX_AGE = 24 * 60 * 60 * 1000;
+const WORKOUT_CACHE_MAX_AGE = 5 * 60 * 1000;
+
+function getErrorMessage(error: unknown): string {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    typeof error.message === "string"
+  ) {
+    return error.message;
+  }
+  return "Unexpected API error";
+}
 
 export interface BodyPartType {
   id: number;
@@ -72,15 +93,23 @@ export interface WorkoutExerciseType {
 interface DataState {
   bodyParts: BodyPartType[];
   exercises: ExerciseType[];
+  bodyPartsLoading: boolean;
+  exercisesLoading: boolean;
+  activeExerciseQuery: string | null;
   workoutList: WorkoutExerciseType[];
   workoutListLoaded: boolean;
-  loading: boolean;
   workoutLoading: boolean;
   error: string | null;
-  fetchBodyParts: () => Promise<void>;
-  fetchExercises: (bodyPart?: string) => Promise<void>;
-  fetchExerciseById: (id: number) => Promise<ExerciseType | null>;
-  fetchWorkoutList: () => Promise<void>;
+  fetchBodyParts: (forceRefresh?: boolean) => Promise<void>;
+  fetchExercises: (
+    bodyPart?: string,
+    forceRefresh?: boolean,
+  ) => Promise<void>;
+  fetchExerciseById: (
+    id: number,
+    forceRefresh?: boolean,
+  ) => Promise<ExerciseType | null>;
+  fetchWorkoutList: (forceRefresh?: boolean) => Promise<void>;
   addExerciseToWorkout: (exercise: ExerciseType, dayOfWeek?: string) => Promise<void>;
   removeExerciseFromWorkout: (exerciseId: number) => Promise<void>;
   setExerciseDay: (exerciseId: number, dayOfWeek: string) => Promise<void>;
@@ -89,24 +118,42 @@ interface DataState {
 export const useDataStore = create<DataState>((set, get) => ({
   bodyParts: [],
   exercises: [],
+  bodyPartsLoading: false,
+  exercisesLoading: false,
+  activeExerciseQuery: null,
   workoutList: [],
   workoutListLoaded: false,
-  loading: false,
   workoutLoading: false,
   error: null,
 
-  fetchBodyParts: async () => {
-    set({ loading: true, error: null });
-    try {
-      const { data, error } = await supabase
-        .from("body_parts")
-        .select("*")
-        .order("name");
+  fetchBodyParts: async (forceRefresh = false) => {
+    const cacheKey = createApiCacheKey("catalog", "body-parts");
+    const cached = await readApiCache<BodyPartType[]>(cacheKey);
 
-      if (error) throw error;
-      set({ bodyParts: data || [], loading: false });
+    if (cached) {
+      set({ bodyParts: cached.value, bodyPartsLoading: false, error: null });
+      if (!forceRefresh && isApiCacheFresh(cached, CATALOG_CACHE_MAX_AGE)) {
+        return;
+      }
+    } else {
+      set({ bodyPartsLoading: get().bodyParts.length === 0, error: null });
+    }
+
+    try {
+      const bodyParts = await dedupeApiRequest(cacheKey, async () => {
+        const { data, error } = await supabase
+          .from("body_parts")
+          .select("*")
+          .order("name");
+
+        if (error) throw error;
+        const result = data || [];
+        await writeApiCache(cacheKey, result);
+        return result;
+      });
+      set({ bodyParts, bodyPartsLoading: false, error: null });
     } catch (error: any) {
-      set({ error: error.message, loading: false });
+      set({ error: getErrorMessage(error), bodyPartsLoading: false });
       console.error("Error fetching body parts:", error);
       Alert.alert(
         "Network Error",
@@ -115,21 +162,54 @@ export const useDataStore = create<DataState>((set, get) => ({
     }
   },
 
-  fetchExercises: async (bodyPartName?: string) => {
-    set({ loading: true, error: null });
-    try {
-      let query = supabase.from("exercises").select("*");
+  fetchExercises: async (bodyPartName?: string, forceRefresh = false) => {
+    const cacheKey = createApiCacheKey(
+      "catalog",
+      "exercises",
+      bodyPartName ?? "all",
+    );
+    const hasMatchingData =
+      get().activeExerciseQuery === cacheKey && get().exercises.length > 0;
+    set({ activeExerciseQuery: cacheKey });
 
-      if (bodyPartName) {
-        query = query.eq("body_part", bodyPartName);
+    const cached = await readApiCache<ExerciseType[]>(cacheKey);
+    if (cached) {
+      if (get().activeExerciseQuery === cacheKey) {
+        set({ exercises: cached.value, exercisesLoading: false, error: null });
       }
+      if (!forceRefresh && isApiCacheFresh(cached, CATALOG_CACHE_MAX_AGE)) {
+        return;
+      }
+    } else if (get().activeExerciseQuery === cacheKey) {
+      set({
+        exercises: hasMatchingData ? get().exercises : [],
+        exercisesLoading: !hasMatchingData,
+        error: null,
+      });
+    }
 
-      const { data, error } = await query.order("name");
+    try {
+      const exercises = await dedupeApiRequest(cacheKey, async () => {
+        let query = supabase.from("exercises").select("*");
 
-      if (error) throw error;
-      set({ exercises: data || [], loading: false });
+        if (bodyPartName) {
+          query = query.eq("body_part", bodyPartName);
+        }
+
+        const { data, error } = await query.order("name");
+
+        if (error) throw error;
+        const result = data || [];
+        await writeApiCache(cacheKey, result);
+        return result;
+      });
+      if (get().activeExerciseQuery === cacheKey) {
+        set({ exercises, exercisesLoading: false, error: null });
+      }
     } catch (error: any) {
-      set({ error: error.message, loading: false });
+      if (get().activeExerciseQuery === cacheKey) {
+        set({ error: getErrorMessage(error), exercisesLoading: false });
+      }
       console.error("Error fetching exercises:", error);
       Alert.alert(
         "Network Error",
@@ -138,46 +218,92 @@ export const useDataStore = create<DataState>((set, get) => ({
     }
   },
 
-  fetchExerciseById: async (id: number) => {
-    // First check if we already have it in state
-    const existingExercise = get().exercises.find((e) => e.id === id);
-    if (existingExercise) return existingExercise;
+  fetchExerciseById: async (id: number, forceRefresh = false) => {
+    const existing = get().exercises.find((exercise) => exercise.id === id);
+    if (existing && !forceRefresh) return existing;
 
-    set({ loading: true, error: null });
+    const cacheKey = createApiCacheKey("catalog", "exercise", String(id));
+    const cached = await readApiCache<ExerciseType>(cacheKey);
+    if (
+      cached &&
+      !forceRefresh &&
+      isApiCacheFresh(cached, CATALOG_CACHE_MAX_AGE)
+    ) {
+      return cached.value;
+    }
+
+    const refreshExercise = async () => {
+      try {
+        return await dedupeApiRequest(cacheKey, async () => {
+          const { data, error } = await supabase
+            .from("exercises")
+            .select("*")
+            .eq("id", id)
+            .single();
+
+          if (error) throw error;
+          await writeApiCache(cacheKey, data);
+          return data;
+        });
+      } catch (error: any) {
+        set({ error: getErrorMessage(error) });
+        console.error("Error fetching exercise:", error);
+        Alert.alert(
+          "Network Error",
+          "Failed to load exercise details. Please check your internet connection.",
+        );
+        throw error;
+      }
+    };
+
+    if (!forceRefresh && cached) {
+      void refreshExercise().catch(() => undefined);
+      return cached.value;
+    }
+
+    if (!cached) set({ error: null });
     try {
-      const { data, error } = await supabase
-        .from("exercises")
-        .select("*")
-        .eq("id", id)
-        .single();
-
-      if (error) throw error;
-      set({ loading: false });
-      return data;
+      return await refreshExercise();
     } catch (error: any) {
-      set({ error: error.message, loading: false });
-      console.error("Error fetching exercise:", error);
-      Alert.alert(
-        "Network Error",
-        "Failed to load exercise details. Please check your internet connection.",
-      );
-      return null;
+      set({ error: getErrorMessage(error) });
+      return cached?.value ?? null;
     }
   },
 
-  fetchWorkoutList: async () => {
+  fetchWorkoutList: async (forceRefresh = false) => {
     const user = getAuthStore().getState().user;
     if (!user) {
-      set({ workoutList: [], workoutListLoaded: false });
+      set({
+        workoutList: [],
+        workoutListLoaded: false,
+        workoutLoading: false,
+      });
       return;
     }
 
-    set({ workoutLoading: true });
+    const cacheKey = createApiCacheKey("user", user.id, "workouts");
+    const cached = await readApiCache<WorkoutExerciseType[]>(cacheKey);
+    if (getAuthStore().getState().user?.id !== user.id) return;
+
+    if (cached) {
+      set({
+        workoutList: cached.value,
+        workoutLoading: false,
+        workoutListLoaded: true,
+      });
+      if (!forceRefresh && isApiCacheFresh(cached, WORKOUT_CACHE_MAX_AGE)) {
+        return;
+      }
+    } else {
+      set({ workoutLoading: get().workoutList.length === 0 });
+    }
+
     try {
-      const { data, error } = await supabase
-        .from("user_workouts")
-        .select(
-          `
+      const mappedData = await dedupeApiRequest(cacheKey, async () => {
+        const { data, error } = await supabase
+          .from("user_workouts")
+          .select(
+            `
           exercise_id,
           day_of_week,
           exercises!inner (
@@ -200,55 +326,63 @@ export const useDataStore = create<DataState>((set, get) => ({
             safety_notes
           )
         `,
-        )
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false });
+          )
+          .eq("user_id", user.id)
+          .order("created_at", { ascending: false });
 
-      if (error) throw error;
+        if (error) throw error;
 
-      const mappedData = data.map((item: any) => ({
-        id: item.exercises.id,
-        name: item.exercises.name,
-        gifUrl: item.exercises.gif_url,
-        category: item.exercises.category || "",
-        difficulty: item.exercises.difficulty || "",
-        equipment: Array.isArray(item.exercises.equipment)
-          ? item.exercises.equipment
-          : [],
-        description: item.exercises.description || "",
-        target: item.exercises.target || "",
-        instructions: Array.isArray(item.exercises.instructions)
-          ? item.exercises.instructions
-          : [],
-        bodyPart: item.exercises.body_part || "",
-        secondaryMuscles: Array.isArray(item.exercises.secondary_muscles)
-          ? item.exercises.secondary_muscles
-          : [],
-        primaryMuscles: Array.isArray(item.exercises.primary_muscles)
-          ? item.exercises.primary_muscles
-          : [],
-        commonMistakes: Array.isArray(item.exercises.common_mistakes)
-          ? item.exercises.common_mistakes
-          : [],
-        trainerTips: Array.isArray(item.exercises.trainer_tips)
-          ? item.exercises.trainer_tips
-          : [],
-        breathing: item.exercises.breathing || {},
-        recommendedSets: item.exercises.recommended_sets || {},
-        safetyNotes: Array.isArray(item.exercises.safety_notes)
-          ? item.exercises.safety_notes
-          : [],
-        dayOfWeek: item.day_of_week,
-      }));
+        const result = data.map((item: any) => ({
+          id: item.exercises.id,
+          name: item.exercises.name,
+          gifUrl: item.exercises.gif_url,
+          category: item.exercises.category || "",
+          difficulty: item.exercises.difficulty || "",
+          equipment: Array.isArray(item.exercises.equipment)
+            ? item.exercises.equipment
+            : [],
+          description: item.exercises.description || "",
+          target: item.exercises.target || "",
+          instructions: Array.isArray(item.exercises.instructions)
+            ? item.exercises.instructions
+            : [],
+          bodyPart: item.exercises.body_part || "",
+          secondaryMuscles: Array.isArray(item.exercises.secondary_muscles)
+            ? item.exercises.secondary_muscles
+            : [],
+          primaryMuscles: Array.isArray(item.exercises.primary_muscles)
+            ? item.exercises.primary_muscles
+            : [],
+          commonMistakes: Array.isArray(item.exercises.common_mistakes)
+            ? item.exercises.common_mistakes
+            : [],
+          trainerTips: Array.isArray(item.exercises.trainer_tips)
+            ? item.exercises.trainer_tips
+            : [],
+          breathing: item.exercises.breathing || {},
+          recommendedSets: item.exercises.recommended_sets || {},
+          safetyNotes: Array.isArray(item.exercises.safety_notes)
+            ? item.exercises.safety_notes
+            : [],
+          dayOfWeek: item.day_of_week,
+        }));
 
+        if (getAuthStore().getState().user?.id === user.id) {
+          await writeApiCache(cacheKey, result);
+        }
+        return result;
+      });
+      if (getAuthStore().getState().user?.id !== user.id) return;
       set({
         workoutList: mappedData,
         workoutLoading: false,
         workoutListLoaded: true,
       });
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error fetching workout list:", error);
-      set({ workoutLoading: false });
+      if (getAuthStore().getState().user?.id === user.id) {
+        set({ workoutLoading: false });
+      }
       Alert.alert(
         "Network Error",
         "Failed to load your workouts. Please check your internet connection.",
@@ -268,7 +402,7 @@ export const useDataStore = create<DataState>((set, get) => ({
       });
 
       if (error) throw error;
-      await get().fetchWorkoutList();
+      await get().fetchWorkoutList(true);
     } catch (error) {
       console.error("Error adding exercise to workout:", error);
       Alert.alert(
@@ -290,7 +424,7 @@ export const useDataStore = create<DataState>((set, get) => ({
         .eq("exercise_id", exerciseId);
 
       if (error) throw error;
-      await get().fetchWorkoutList();
+      await get().fetchWorkoutList(true);
     } catch (error) {
       console.error("Error setting exercise day:", error);
       Alert.alert(
@@ -312,7 +446,7 @@ export const useDataStore = create<DataState>((set, get) => ({
         .eq("exercise_id", exerciseId);
 
       if (error) throw error;
-      await get().fetchWorkoutList();
+      await get().fetchWorkoutList(true);
     } catch (error) {
       console.error("Error removing exercise from workout:", error);
       Alert.alert(
