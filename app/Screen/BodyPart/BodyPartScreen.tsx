@@ -1,9 +1,4 @@
-import React, {
-  useState,
-  useCallback,
-  useMemo,
-  useEffect,
-} from "react";
+import React, { useState, useCallback, useMemo, useEffect } from "react";
 import {
   FlatList,
   RefreshControl,
@@ -21,9 +16,15 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import PremiumUnlockModal from "@/components/PremiumUnlockModal";
 import SkeletonPulse from "@/components/SkeletonPulse";
+import UnlockCountdown from "@/components/UnlockCountdown";
 import { createThemedStyles } from "@/constants/responsive";
 import { ExerciseType, useDataStore } from "@/store/dataStore";
-import { Feather, Fontisto, MaterialCommunityIcons } from "@expo/vector-icons";
+import {
+  Feather,
+  FontAwesome5,
+  Fontisto,
+  MaterialCommunityIcons,
+} from "@expo/vector-icons";
 import { Image } from "expo-image";
 
 // ====================== MAIN SCREEN ======================
@@ -61,6 +62,19 @@ const BodyPartScreen = () => {
     })();
   }, []);
 
+  const handleUnlockExpired = useCallback((id: number, expiry: number) => {
+    setUnlockMap((current) => {
+      if (current[id] !== expiry) return current;
+
+      const next = { ...current };
+      delete next[id];
+      AsyncStorage.setItem("premium_unlocks", JSON.stringify(next)).catch(
+        (error) => console.error("Failed to persist expired unlock:", error),
+      );
+      return next;
+    });
+  }, []);
+
   // Fetch data
   useEffect(() => {
     if (name) fetchExercises(name as string);
@@ -89,14 +103,7 @@ const BodyPartScreen = () => {
 
       if (isPremiumDifficulty(item.difficulty) && (!expiry || expiry <= now)) {
         if (expiry) {
-          setUnlockMap((current) => {
-            const next = { ...current };
-            delete next[item.id];
-            AsyncStorage.setItem("premium_unlocks", JSON.stringify(next)).catch(
-              (error) => console.error("Failed to persist unlocks:", error),
-            );
-            return next;
-          });
+          handleUnlockExpired(item.id, expiry);
         }
         setSelectedPremium(item);
         setModalVisible(true);
@@ -108,12 +115,12 @@ const BodyPartScreen = () => {
         params: { exercisesDetails: item.id },
       });
     },
-    [unlockMap, router],
+    [handleUnlockExpired, unlockMap, router],
   );
 
   const startUnlock = useCallback(
     async (item: ExerciseType) => {
-      const expiry = Date.now() + 60 * 60 * 1000;
+      const expiry = Date.now() + 30 * 60 * 1000; //30 min acess
       const nextMap = { ...unlockMap, [item.id]: expiry };
 
       setUnlockMap(nextMap);
@@ -137,13 +144,14 @@ const BodyPartScreen = () => {
           item={item}
           onPress={handleDetails}
           unlockMap={unlockMap}
+          onUnlockExpired={handleUnlockExpired}
           styles={styles}
         />
       ) : (
         <RegularCard item={item} onPress={handleDetails} styles={styles} />
       );
     },
-    [handleDetails, unlockMap, styles],
+    [handleDetails, handleUnlockExpired, unlockMap, styles],
   );
 
   return (
@@ -207,8 +215,19 @@ const BodyPartScreen = () => {
               />
             }
             removeClippedSubviews={true}
-            windowSize={10}
-            maxToRenderPerBatch={8}
+            initialNumToRender={6}
+            windowSize={5}
+            maxToRenderPerBatch={4}
+            updateCellsBatchingPeriod={50}
+            ListEmptyComponent={
+              <View style={styles.emptyState}>
+                <FontAwesome5 name="dumbbell" size={45} color="#32CD32" />
+                <Text style={styles.emptyTitle}>No Data Found</Text>
+                <Text style={styles.emptySubtitle}>
+                  No exercises found. Try searching with a different keyword.
+                </Text>
+              </View>
+            }
           />
         )}
       </View>
@@ -228,11 +247,13 @@ const PremiumCard = React.memo(
     item,
     onPress,
     unlockMap,
+    onUnlockExpired,
     styles,
   }: {
     item: ExerciseType;
     onPress: (item: ExerciseType) => void;
     unlockMap: Record<number, number>;
+    onUnlockExpired: (id: number, expiry: number) => void;
     styles: any;
   }) => {
     return (
@@ -248,7 +269,7 @@ const PremiumCard = React.memo(
           style={styles.premiumCard}
         >
           {renderImage(item, true, styles)}
-          {renderCardInfo(item, true, styles, unlockMap)}
+          {renderCardInfo(item, true, styles, unlockMap, onUnlockExpired)}
         </LinearGradient>
       </TouchableOpacity>
     );
@@ -286,16 +307,18 @@ const renderImage = (item: ExerciseType, premium: boolean, styles: any) => (
   <View style={premium ? styles.rowImageWrapPremium : styles.rowImageWrap}>
     <Image
       source={
-        item.gif_url
-          ? { uri: item.gif_url }
+        item.thumbnail_url || item.gif_url
+          ? { uri: item.thumbnail_url || item.gif_url }
           : `https://placehold.co/70x70/32CD32/000?text=${encodeURIComponent(item.name)}`
       }
       style={premium ? styles.rowImagePremium : styles.rowImage}
       autoplay={false}
       contentFit="cover"
+      allowDownscaling
       placeholder={{ blurhash: "L6PZfSi_.AyE_3t7t7R**0o#DgR4" }}
-      transition={200}
-      cachePolicy="memory-disk"
+      transition={100}
+      cachePolicy="disk"
+      recyclingKey={String(item.id)}
     />
   </View>
 );
@@ -305,6 +328,7 @@ const renderCardInfo = (
   premium: boolean,
   styles: any,
   unlockMap?: Record<number, number>,
+  onUnlockExpired?: (id: number, expiry: number) => void,
 ) => (
   <View style={styles.cardInfo}>
     <View style={styles.cardTopRow}>
@@ -324,9 +348,14 @@ const renderCardInfo = (
         <Text style={styles.rowBodyPart}>{item.difficulty}</Text>
       )}
       {premium &&
-        (unlockMap?.[item.id] ? (
+        (unlockMap?.[item.id] && unlockMap[item.id] > Date.now() ? (
           <View style={styles.chevronWrap}>
-            <Feather name="chevron-right" size={18} color="#32CD32" />
+            <Feather name="clock" size={14} color="#32CD32" />
+            <UnlockCountdown
+              expiresAt={unlockMap[item.id]}
+              onExpire={() => onUnlockExpired?.(item.id, unlockMap[item.id])}
+              style={styles.unlockTimerText}
+            />
           </View>
         ) : (
           <View style={styles.chevronWrap}>
@@ -513,12 +542,48 @@ const useStyles = createThemedStyles((_, responsive) => {
       marginBottom: spacing.xxs,
     },
     rowTarget: { fontSize: fontSizes.sm, color: "#999" },
-    chevronWrap: { alignItems: "center", marginRight: spacing.lg },
+    chevronWrap: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.xxs,
+      marginRight: spacing.lg,
+    },
+    unlockTimerText: {
+      color: "#32CD32",
+      fontSize: fontSizes.xs,
+      fontWeight: "700",
+    },
+    // emptyState: {
+    //   flex: 1,
+    //   justifyContent: "center",
+    //   alignItems: "center",
+    //   backgroundColor: "#000",
+    // },
+    emptyListContent: {
+      flexGrow: 1,
+      justifyContent: "center",
+    },
+
     emptyState: {
       flex: 1,
       justifyContent: "center",
       alignItems: "center",
-      backgroundColor: "#000",
+      paddingHorizontal: spacing.xl,
+    },
+
+    emptyTitle: {
+      fontSize: fontSizes.lg,
+      fontWeight: "700",
+      color: "#fff",
+      marginTop: spacing.md,
+    },
+
+    emptySubtitle: {
+      fontSize: fontSizes.sm,
+      color: "#888",
+      textAlign: "center",
+      marginTop: spacing.xs,
+      lineHeight: 20,
     },
   });
 });

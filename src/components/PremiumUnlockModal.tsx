@@ -40,7 +40,7 @@ export default function PremiumUnlockModal({
         <View style={styles.card}>
           <Text style={styles.heading}>Unlock Premium Workout</Text>
           <Text style={styles.subheading}>
-            Watch a short ad to unlock this workout for 1 hour.
+            Watch a short ad to unlock this workout for 30 minutes.
           </Text>
           <View style={{ marginVertical: 30 }}>
             <FontAwesome name="play-circle-o" size={100} color="#efffef" />

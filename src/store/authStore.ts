@@ -35,6 +35,9 @@ async function getNativeGoogleSignin() {
 
 const GENERIC_AUTH_ERROR = "Invalid email or password";
 const GENERIC_ACTION_ERROR = "Something went wrong. Please try again.";
+type UnauthenticatedRedirect =
+  | "/Screen/Auth/LoginScreen"
+  | "/Screen/Auth/SignupScreen";
 
 function sanitizeAuthErrorMessage(
   err: unknown,
@@ -77,6 +80,7 @@ interface AuthState {
   loading: boolean;
   error: string | null;
   initialized: boolean;
+  unauthenticatedRedirect: UnauthenticatedRedirect;
   initializeAuth: () => () => void;
   signUp: (
     email: string,
@@ -87,7 +91,7 @@ interface AuthState {
     password: string,
   ) => Promise<{ error: AuthError | null }>;
   signInWithGoogle: () => Promise<{ error: AuthError | null }>;
-  signOut: () => Promise<void>;
+  signOut: (redirectTo?: UnauthenticatedRedirect) => Promise<void>;
   deleteAccount: () => Promise<{ error: string | null }>;
   clearError: () => void;
 }
@@ -98,6 +102,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   loading: false,
   error: null,
   initialized: false,
+  unauthenticatedRedirect: "/Screen/Auth/LoginScreen",
 
   initializeAuth: () => {
     let active = true;
@@ -297,8 +302,8 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     }
   },
 
-  signOut: async () => {
-    set({ loading: true, error: null });
+  signOut: async (redirectTo = "/Screen/Auth/LoginScreen") => {
+    set({ loading: true, error: null, unauthenticatedRedirect: redirectTo });
     try {
       // Sign out of Google first if we're on native
       if (Platform.OS !== "web") {
@@ -356,7 +361,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       }
 
       // Sign out the user
-      await get().signOut();
+      await get().signOut("/Screen/Auth/SignupScreen");
 
       return { error: null };
     } catch (error: any) {

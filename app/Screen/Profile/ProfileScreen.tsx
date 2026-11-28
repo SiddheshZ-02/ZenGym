@@ -9,18 +9,17 @@ import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import {
-    ActivityIndicator,
-    Alert,
-    KeyboardAvoidingView,
-    Modal,
-    Platform,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -224,6 +223,97 @@ const useStyles = createThemedStyles((_, responsive) => {
       fontSize: fontSizes.md,
       fontWeight: "700",
     },
+    deleteModalCard: {
+      width: "100%",
+      maxWidth: 400,
+      backgroundColor: "#1a1a1a",
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: "#FF4444",
+      padding: spacing.lg,
+      alignItems: "center",
+    },
+
+    deleteModalTitle: {
+      color: "#FF4444",
+      fontSize: fontSizes.xl,
+      fontWeight: "700",
+      marginBottom: spacing.sm,
+    },
+
+    deleteModalMessage: {
+      color: "#ccc",
+      fontSize: fontSizes.md,
+      textAlign: "center",
+      marginBottom: spacing.lg,
+    },
+
+    deleteConfirmButton: {
+      backgroundColor: "#FF4444",
+    },
+
+    deleteConfirmText: {
+      color: "#fff",
+      fontSize: fontSizes.md,
+      fontWeight: "700",
+    },
+    photoModalCard: {
+      width: "100%",
+      maxWidth: 400,
+      backgroundColor: "#1a1a1a",
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: "#32CD32",
+      padding: spacing.lg,
+      alignItems: "center",
+    },
+
+    photoModalTitle: {
+      color: "#fff",
+      fontSize: fontSizes.xl,
+      fontWeight: "700",
+      marginBottom: spacing.sm,
+    },
+
+    photoModalMessage: {
+      color: "#ccc",
+      fontSize: fontSizes.md,
+      textAlign: "center",
+      marginBottom: spacing.lg,
+    },
+
+    photoOptionButton: {
+      width: "100%",
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "#2a2a2a",
+      borderRadius: radius.md,
+      paddingVertical: ms(14),
+      marginBottom: spacing.sm,
+      gap: spacing.sm,
+    },
+
+    photoOptionText: {
+      color: "#32CD32",
+      fontSize: fontSizes.md,
+      fontWeight: "600",
+    },
+
+    photoCancelButton: {
+      width: "100%",
+      backgroundColor: "#333",
+      borderRadius: radius.md,
+      paddingVertical: ms(14),
+      alignItems: "center",
+      marginTop: spacing.xs,
+    },
+
+    photoCancelText: {
+      color: "#fff",
+      fontSize: fontSizes.md,
+      fontWeight: "600",
+    },
   });
 });
 
@@ -247,6 +337,8 @@ const ProfileScreen = () => {
   const [deleting, setDeleting] = useState(false);
   const [logoutModalVisible, setLogoutModalVisible] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [deleteModalVisible, setDeleteModalVisible] = useState(false);
+  const [photoModalVisible, setPhotoModalVisible] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const profileUsername = profile?.username ?? null;
@@ -315,11 +407,7 @@ const ProfileScreen = () => {
   };
 
   const handleChangePhoto = () => {
-    Alert.alert("Change Profile Photo", "Choose an option", [
-      { text: "Take Photo", onPress: () => pickImage("camera") },
-      { text: "Choose from Gallery", onPress: () => pickImage("library") },
-      { text: "Cancel", style: "cancel" },
-    ]);
+    setPhotoModalVisible(true);
   };
 
   const handleSaveUsername = async () => {
@@ -346,28 +434,22 @@ const ProfileScreen = () => {
   };
 
   const handleDeleteAccount = () => {
-    Alert.alert(
-      "Delete Account",
-      "Are you sure you want to delete your account? This action cannot be undone.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: async () => {
-            setDeleting(true);
-            const { error } = await deleteAccount();
-            setDeleting(false);
-            if (error) {
-              showToast("error", error);
-            } else {
-              showToast("success", "Account deleted successfully!");
-              router.replace("/Screen/Auth/LoginScreen");
-            }
-          },
-        },
-      ],
-    );
+    setDeleteModalVisible(true);
+  };
+
+  const confirmDeleteAccount = async () => {
+    setDeleting(true);
+
+    const { error } = await deleteAccount();
+
+    setDeleting(false);
+
+    if (error) {
+      showToast("error", error);
+    } else {
+      setDeleteModalVisible(false);
+      showToast("success", "Account deleted successfully!");
+    }
   };
 
   if (loading && !profile) {
@@ -530,6 +612,114 @@ const ProfileScreen = () => {
                 )}
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={deleteModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!deleting) setDeleteModalVisible(false);
+        }}
+      >
+        <View style={styles.logoutModalOverlay}>
+          <View style={styles.deleteModalCard}>
+            <AntDesign
+              name="delete"
+              size={35}
+              color="#FF4444"
+              style={{ marginBottom: 12 }}
+            />
+
+            <Text style={styles.deleteModalTitle}>Delete Account?</Text>
+
+            <Text style={styles.deleteModalMessage}>
+              Are you sure you want to delete your account? This action cannot
+              be undone. All your account data may be permanently deleted.
+            </Text>
+
+            <View style={styles.logoutModalActions}>
+              <TouchableOpacity
+                style={[styles.logoutModalButton, styles.logoutCancelButton]}
+                onPress={() => setDeleteModalVisible(false)}
+                disabled={deleting}
+              >
+                <Text style={styles.logoutCancelText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.logoutModalButton, styles.deleteConfirmButton]}
+                onPress={confirmDeleteAccount}
+                disabled={deleting}
+              >
+                {deleting ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={styles.deleteConfirmText}>Delete</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={photoModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPhotoModalVisible(false)}
+      >
+        <View style={styles.logoutModalOverlay}>
+          <View style={styles.photoModalCard}>
+            <Ionicons
+              name="camera-outline"
+              size={40}
+              color="#32CD32"
+              style={{ marginBottom: 12 }}
+            />
+
+            <Text style={styles.photoModalTitle}>Change Profile Photo</Text>
+
+            <Text style={styles.photoModalMessage}>
+              Choose how you want to update your profile picture.
+            </Text>
+
+            {/* Take Photo */}
+            <TouchableOpacity
+              style={styles.photoOptionButton}
+              onPress={() => {
+                setPhotoModalVisible(false);
+                pickImage("camera");
+              }}
+              disabled={uploading}
+            >
+              <Ionicons name="camera" size={22} color="#32CD32" />
+              <Text style={styles.photoOptionText}>Take Photo</Text>
+            </TouchableOpacity>
+
+            {/* Choose from Gallery */}
+            <TouchableOpacity
+              style={styles.photoOptionButton}
+              onPress={() => {
+                setPhotoModalVisible(false);
+                pickImage("library");
+              }}
+              disabled={uploading}
+            >
+              <Ionicons name="images" size={22} color="#32CD32" />
+              <Text style={styles.photoOptionText}>Choose from Gallery</Text>
+            </TouchableOpacity>
+
+            {/* Cancel */}
+            <TouchableOpacity
+              style={styles.photoCancelButton}
+              onPress={() => setPhotoModalVisible(false)}
+              disabled={uploading}
+            >
+              <Text style={styles.photoCancelText}>Cancel</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>

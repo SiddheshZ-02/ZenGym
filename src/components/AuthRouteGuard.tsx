@@ -47,7 +47,7 @@ export function AuthRouteGuard({ children }: AuthRouteGuardProps) {
   const router = useRouter();
   const segments = useSegments();
   const navigationState = useRootNavigationState();
-  const { session, initialized } = useAuthStore();
+  const { session, initialized, unauthenticatedRedirect } = useAuthStore();
   const hasSession = !!session;
   const redirectingTo = useRef<string | null>(null);
 
@@ -64,13 +64,20 @@ export function AuthRouteGuard({ children }: AuthRouteGuardProps) {
 
     const target =
       decision === "redirect-to-login"
-        ? "/Screen/Auth/LoginScreen"
+        ? unauthenticatedRedirect
         : "/TabNavigation/HomeScreen";
     if (redirectingTo.current === target) return;
 
     redirectingTo.current = target;
     router.replace(target);
-  }, [initialized, segments, hasSession, navigationState?.key, router]);
+  }, [
+    initialized,
+    segments,
+    hasSession,
+    unauthenticatedRedirect,
+    navigationState?.key,
+    router,
+  ]);
 
   const isSplashRoute =
     segments[0] === "Screen" && segments[1] === "Auth" && segments.length === 2;

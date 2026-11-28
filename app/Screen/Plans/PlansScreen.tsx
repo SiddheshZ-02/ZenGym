@@ -176,7 +176,7 @@ const PlansScreen = () => {
         features: [
           "Beginner workout library",
           "exercise animations",
-          "Unlock the selected Standard/Premium Exercise for 1 hour by watching an ad",
+          "Unlock the selected Standard/Premium Exercise for 30 minutes by watching an ad",
         ],
       },
       // {
@@ -194,7 +194,7 @@ const PlansScreen = () => {
       {
         id: "premium",
         name: "Premium",
-        price: "$9.99",
+        price: "$4.99",
         priceUnit: "/month",
         features: [
           "All features Unlock ",

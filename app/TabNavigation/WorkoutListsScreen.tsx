@@ -31,6 +31,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import TimePickerModal from "@/components/TimePickerModal";
 import PremiumUnlockModal from "@/components/PremiumUnlockModal";
 import SkeletonPulse from "@/components/SkeletonPulse";
+import UnlockCountdown from "@/components/UnlockCountdown";
 
 const DAYS_OF_WEEK = [
   "Monday",
@@ -57,13 +58,23 @@ const isPremiumWorkout = (workout: any) => {
 type WorkoutItemProps = {
   item: any;
   premium: boolean;
+  unlockExpiry?: number;
+  onUnlockExpired: (id: number, expiry: number) => void;
   onPress: (item: any) => void;
   onDelete: (id: number) => void;
   styles: ReturnType<typeof useStyles>;
 };
 
 const WorkoutItem = memo(
-  ({ item, premium, onPress, onDelete, styles }: WorkoutItemProps) => {
+  ({
+    item,
+    premium,
+    unlockExpiry,
+    onUnlockExpired,
+    onPress,
+    onDelete,
+    styles,
+  }: WorkoutItemProps) => {
     const handlePress = useCallback(() => onPress(item), [onPress, item]);
     const handleDelete = useCallback(
       () => onDelete(item.id),
@@ -117,6 +128,21 @@ const WorkoutItem = memo(
 
               {!!item.target && (
                 <Text style={styles.rowTarget}>Target: {item.target}</Text>
+              )}
+              {unlockExpiry && (
+                <View style={styles.unlockTimerRow}>
+                  <MaterialCommunityIcons
+                    name="timer-outline"
+                    size={14}
+                    color="#32CD32"
+                  />
+                  <UnlockCountdown
+                    expiresAt={unlockExpiry}
+                    onExpire={() => onUnlockExpired(item.id, unlockExpiry)}
+                    style={styles.unlockTimerText}
+                    suffix=" remaining"
+                  />
+                </View>
               )}
             </View>
 
@@ -350,6 +376,19 @@ const WorkoutListsScreen = () => {
     [unlockMap],
   );
 
+  const handleUnlockExpired = useCallback((id: number, expiry: number) => {
+    setUnlockMap((current) => {
+      if (current[id] !== expiry) return current;
+
+      const next = { ...current };
+      delete next[id];
+      AsyncStorage.setItem("premium_unlocks", JSON.stringify(next)).catch(
+        (error) => console.error("Failed to persist expired unlock:", error),
+      );
+      return next;
+    });
+  }, []);
+
   const handlePremiumPress = useCallback(
     (workout: any) => {
       if (isUnlocked(workout.id)) {
@@ -366,7 +405,7 @@ const WorkoutListsScreen = () => {
   );
 
   const startUnlock = useCallback(async (workout: any) => {
-    const expiry = Date.now() + 60 * 60 * 1000; // 1 hour access
+    const expiry = Date.now() + 30 * 60 * 1000; // 30 minutes access
     setUnlockMap((prev) => {
       const next = { ...prev, [workout.id]: expiry };
       AsyncStorage.setItem("premium_unlocks", JSON.stringify(next)).catch((e) =>
@@ -375,7 +414,7 @@ const WorkoutListsScreen = () => {
       return next;
     });
     setPremiumModalVisible(false);
-    showToast("success", "Premium workout unlocked for 1 hour!");
+    showToast("success", "Premium workout unlocked for 30 minutes!");
   }, []);
 
   const onRefresh = useCallback(async () => {
@@ -513,6 +552,8 @@ const WorkoutListsScreen = () => {
           <WorkoutItem
             item={item}
             premium={premium}
+            unlockExpiry={unlockMap[item.id]}
+            onUnlockExpired={handleUnlockExpired}
             onPress={navigateToExerciseDetails}
             onDelete={removeWorkout}
             styles={styles}
@@ -520,7 +561,13 @@ const WorkoutListsScreen = () => {
         </View>
       );
     },
-    [navigateToExerciseDetails, removeWorkout, styles],
+    [
+      handleUnlockExpired,
+      navigateToExerciseDetails,
+      removeWorkout,
+      styles,
+      unlockMap,
+    ],
   );
 
   const renderSectionHeader = useCallback(
@@ -618,7 +665,7 @@ const WorkoutListsScreen = () => {
           </View>
         ) : workoutCount === 0 ? (
           <View style={styles.emptyState}>
-            <AntDesign name="inbox" size={80} color="#666" />
+            <FontAwesome5 name="dumbbell" size={50} color="#666" />
             <Text style={styles.emptyTitle}>No workouts added yet</Text>
             <Text style={styles.emptyText}>
               Add exercises from the body parts section to build your workout
@@ -922,6 +969,17 @@ const useStyles = createThemedStyles((_, responsive) => {
       fontWeight: "800",
       color: "#32CD32",
       marginLeft: 4,
+    },
+    unlockTimerRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.xxs,
+      marginTop: spacing.xxs,
+    },
+    unlockTimerText: {
+      color: "#32CD32",
+      fontSize: fontSizes.xs,
+      fontWeight: "700",
     },
     deleteButton: {
       padding: spacing.xs,

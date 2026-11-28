@@ -28,6 +28,7 @@ export interface ExerciseType {
   id: number;
   name: string;
   gif_url?: string;
+  thumbnail_url?: string;
   gifUrl?: any;
   category?: string;
   difficulty?: string;
