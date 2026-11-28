@@ -13,13 +13,7 @@ import AntDesign from "@expo/vector-icons/AntDesign";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import React, {
-  useState,
-  useEffect,
-  useMemo,
-  useCallback,
-  memo,
-} from "react";
+import React, { useState, useEffect, useMemo, useCallback, memo } from "react";
 import {
   AppState,
   RefreshControl,
@@ -70,11 +64,15 @@ type WorkoutItemProps = {
 const WorkoutItem = memo(
   ({ item, premium, onPress, onDelete, styles }: WorkoutItemProps) => {
     const handlePress = useCallback(() => onPress(item), [onPress, item]);
-    const handleDelete = useCallback(() => onDelete(item.id), [onDelete, item.id]);
+    const handleDelete = useCallback(
+      () => onDelete(item.id),
+      [onDelete, item.id],
+    );
 
-    const imageSource = item.gif_url || item.gifUrl
-      ? { uri: (item.gif_url || item.gifUrl) as string }
-      : PLACEHOLDER_IMG;
+    const imageSource =
+      item.gif_url || item.gifUrl
+        ? { uri: (item.gif_url || item.gifUrl) as string }
+        : PLACEHOLDER_IMG;
 
     if (premium) {
       return (
@@ -107,7 +105,11 @@ const WorkoutItem = memo(
                   {item.name}
                 </Text>
                 <View style={styles.premiumBadgeRow}>
-                  <MaterialCommunityIcons name="crown" size={18} color="#32CD32" />
+                  <MaterialCommunityIcons
+                    name="crown"
+                    size={18}
+                    color="#32CD32"
+                  />
                   <Text style={styles.premiumBadgeText}>PREMIUM</Text>
                 </View>
               </View>
@@ -117,10 +119,12 @@ const WorkoutItem = memo(
               )}
             </View>
 
-            <TouchableOpacity style={styles.deleteButton} onPress={handleDelete}>
+            <TouchableOpacity
+              style={styles.deleteButton}
+              onPress={handleDelete}
+            >
               <MaterialIcons name="delete-outline" size={24} color="#fff" />
             </TouchableOpacity>
-
           </LinearGradient>
         </TouchableOpacity>
       );
@@ -214,6 +218,7 @@ const WorkoutListsScreen = () => {
     fetchReminderSetting,
     enableReminder,
     disableReminder,
+    updateReminderTime,
     syncReminderDays,
     clearReminderSetting,
   } = useNotificationStore();
@@ -232,7 +237,8 @@ const WorkoutListsScreen = () => {
 
   const [unlockMap, setUnlockMap] = useState<Record<number, number>>({});
   const [premiumModalVisible, setPremiumModalVisible] = useState(false);
-  const [selectedPremiumWorkout, setSelectedPremiumWorkout] = useState<any>(null);
+  const [selectedPremiumWorkout, setSelectedPremiumWorkout] =
+    useState<any>(null);
 
   const workoutCount = workoutList.length;
 
@@ -263,17 +269,14 @@ const WorkoutListsScreen = () => {
   const activeDays = useMemo(() => {
     const daysSet = new Set<string>();
     workoutList.forEach((w) => {
-      if (w.dayOfWeek && DAYS_OF_WEEK.includes(w.dayOfWeek)) daysSet.add(w.dayOfWeek);
+      if (w.dayOfWeek && DAYS_OF_WEEK.includes(w.dayOfWeek))
+        daysSet.add(w.dayOfWeek);
     });
     return DAYS_OF_WEEK.filter((day) => daysSet.has(day));
   }, [workoutList]);
 
   useEffect(() => {
-    if (
-      workoutListLoaded &&
-      !reminderLoading &&
-      setting?.is_enabled
-    ) {
+    if (workoutListLoaded && !reminderLoading && setting?.is_enabled) {
       syncReminderDays(activeDays);
     }
     // syncReminderDays intentionally omitted if it's stable from the store;
@@ -427,11 +430,29 @@ const WorkoutListsScreen = () => {
 
   const handleReminderToggle = useCallback(
     async (value: boolean) => {
-      if (activeDays.length === 0) return;
+      if (activeDays.length === 0) {
+        showToast("error", "Please add workouts before enabling reminders.");
+        return;
+      }
+
       if (value) {
-        setShowTimePicker(true);
+        const savedTime = setting?.reminder_time || "08:00";
+
+        const [hour, minute] = savedTime.split(":").map(Number);
+
+        const success = await enableReminder(hour, minute, activeDays);
+
+        if (success) {
+          showToast("success", "Workout reminders activated!");
+        } else {
+          showToast(
+            "error",
+            "Couldn't activate reminders. Check notification permissions.",
+          );
+        }
       } else {
         const success = await disableReminder();
+
         showToast(
           success ? "success" : "error",
           success
@@ -440,23 +461,41 @@ const WorkoutListsScreen = () => {
         );
       }
     },
-    [activeDays, disableReminder],
+    [activeDays, setting?.reminder_time, enableReminder, disableReminder],
   );
+
+  const handleOpenTimePicker = useCallback(() => {
+    if (reminderLoading || reminderSyncing) return;
+
+    setShowTimePicker(true);
+  }, [reminderLoading, reminderSyncing]);
 
   const handleTimeConfirm = useCallback(
     async (hour: number, minute: number) => {
-      const success = await enableReminder(hour, minute, activeDays);
+      const wasEnabled = setting?.is_enabled ?? false;
+
+      const success = await updateReminderTime(hour, minute, activeDays);
+
       if (success) {
-        showToast("success", "Workout reminders activated!");
+        showToast(
+          "success",
+          wasEnabled
+            ? "Workout reminder time updated!"
+            : "Reminder time saved! Turn on the switch to activate it.",
+        );
       } else {
-        showToast("error", "Couldn't set reminder. Check notification permissions.");
+        showToast("error", "Couldn't update reminder time.");
       }
+
       setShowTimePicker(false);
     },
-    [enableReminder, activeDays],
+    [setting?.is_enabled, updateReminderTime, activeDays],
   );
 
-  const closePremiumModal = useCallback(() => setPremiumModalVisible(false), []);
+  const closePremiumModal = useCallback(
+    () => setPremiumModalVisible(false),
+    [],
+  );
   const closeDayModal = useCallback(() => setModalVisible(false), []);
   const closeTimePicker = useCallback(() => setShowTimePicker(false), []);
   const onWatchPremium = useCallback(() => {
@@ -523,21 +562,29 @@ const WorkoutListsScreen = () => {
 
         {activeDays.length > 0 && (
           <View style={styles.reminderBar}>
-            <View style={styles.reminderBarLeft}>
+            <TouchableOpacity
+              style={styles.reminderBarLeft}
+              onPress={handleOpenTimePicker}
+              disabled={reminderLoading || reminderSyncing}
+              activeOpacity={0.7}
+            >
               <Ionicons
                 name={isReminderOn ? "notifications" : "notifications-outline"}
                 size={20}
                 color="#32CD32"
               />
+
               <View style={styles.reminderTextWrap}>
                 <Text style={styles.reminderBarTitle}>Workout Reminders</Text>
+
                 <Text style={styles.reminderBarSubtitle}>
-                  {isReminderOn && setting?.reminder_time
-                    ? `On at ${formatTime(setting.reminder_time)} · ${activeDays.length} ${activeDays.length === 1 ? "day" : "days"}`
-                    : `Get notified on your ${activeDays.length} workout ${activeDays.length === 1 ? "day" : "days"}`}
+                  {setting?.reminder_time
+                    ? `${isReminderOn ? "On" : "Off"} · ${formatTime(setting.reminder_time)} · Tap to change time`
+                    : "Choose your preferred reminder time"}
                 </Text>
               </View>
-            </View>
+            </TouchableOpacity>
+
             <Switch
               value={isReminderOn}
               onValueChange={handleReminderToggle}
@@ -568,7 +615,8 @@ const WorkoutListsScreen = () => {
             <AntDesign name="inbox" size={80} color="#666" />
             <Text style={styles.emptyTitle}>No workouts added yet</Text>
             <Text style={styles.emptyText}>
-              Add exercises from the body parts section to build your workout list
+              Add exercises from the body parts section to build your workout
+              list
             </Text>
           </View>
         ) : (
@@ -621,7 +669,10 @@ const WorkoutListsScreen = () => {
                 <Text style={styles.dayButtonText}>{day}</Text>
               </TouchableOpacity>
             ))}
-            <TouchableOpacity style={styles.closeModalButton} onPress={closeDayModal}>
+            <TouchableOpacity
+              style={styles.closeModalButton}
+              onPress={closeDayModal}
+            >
               <Text style={styles.closeModalButtonText}>Cancel</Text>
             </TouchableOpacity>
           </View>
@@ -681,8 +732,16 @@ const useStyles = createThemedStyles((_, responsive) => {
     },
     reminderBarLeft: { flexDirection: "row", alignItems: "center", flex: 1 },
     reminderTextWrap: { marginLeft: 10 },
-    reminderBarTitle: { color: "#fff", fontWeight: "600", fontSize: fontSizes.md },
-    reminderBarSubtitle: { color: "#999", fontSize: fontSizes.xs, marginTop: 2 },
+    reminderBarTitle: {
+      color: "#fff",
+      fontWeight: "600",
+      fontSize: fontSizes.md,
+    },
+    reminderBarSubtitle: {
+      color: "#999",
+      fontSize: fontSizes.xs,
+      marginTop: 2,
+    },
 
     loadingState: { flex: 1, padding: spacing.md },
     loadingSkeletonPulse: { width: "100%" },
@@ -753,7 +812,11 @@ const useStyles = createThemedStyles((_, responsive) => {
       borderRadius: radius.lg,
       marginBottom: spacing.sm,
     },
-    accordionTitle: { fontSize: fontSizes.lg, fontWeight: "bold", color: "#fff" },
+    accordionTitle: {
+      fontSize: fontSizes.lg,
+      fontWeight: "bold",
+      color: "#fff",
+    },
 
     rowCard: {
       flexDirection: "row",
@@ -773,7 +836,11 @@ const useStyles = createThemedStyles((_, responsive) => {
       shadowRadius: 10,
       elevation: 6,
     },
-    premiumCard: { flexDirection: "row", alignItems: "center", padding: spacing.sm },
+    premiumCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      padding: spacing.sm,
+    },
     premiumTitleRow: {
       flexDirection: "row",
       justifyContent: "space-between",

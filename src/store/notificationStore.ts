@@ -36,6 +36,11 @@ interface NotificationState {
     activeDays: string[],
   ) => Promise<boolean>;
   disableReminder: () => Promise<boolean>;
+  updateReminderTime: (
+    hour: number,
+    minute: number,
+    activeDays: string[],
+  ) => Promise<boolean>;
   syncReminderDays: (activeDays: string[]) => Promise<void>;
   clearReminderSetting: () => void;
 }
@@ -57,7 +62,9 @@ function mergeNotificationIds(
 }
 
 async function cancelNotificationIds(ids: Record<string, string>) {
-  const results = await Promise.allSettled(Object.values(ids).map(cancelReminder));
+  const results = await Promise.allSettled(
+    Object.values(ids).map(cancelReminder),
+  );
   const failure = results.find(
     (result): result is PromiseRejectedResult => result.status === "rejected",
   );
@@ -77,7 +84,10 @@ async function scheduleDays(
     return ids;
   } catch (error) {
     await cancelNotificationIds(ids).catch((cancelError) => {
-      console.error("Failed to clean up partially scheduled reminders:", cancelError);
+      console.error(
+        "Failed to clean up partially scheduled reminders:",
+        cancelError,
+      );
     });
     throw error;
   }
@@ -135,8 +145,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
         ? ({
             ...data,
             reminder_days:
-              data.reminder_days ??
-              Object.keys(data.notification_ids ?? {}),
+              data.reminder_days ?? Object.keys(data.notification_ids ?? {}),
             notification_ids: data.notification_ids ?? {},
           } as WorkoutReminderSetting)
         : null;
@@ -185,7 +194,9 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       minute > 59 ||
       days.length === 0
     ) {
-      set({ error: "Choose a valid reminder time and at least one workout day." });
+      set({
+        error: "Choose a valid reminder time and at least one workout day.",
+      });
       return false;
     }
 
@@ -256,7 +267,10 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
           ),
         );
       } catch (cleanupError) {
-        console.error("Could not cancel all previous reminder schedules:", cleanupError);
+        console.error(
+          "Could not cancel all previous reminder schedules:",
+          cleanupError,
+        );
         Alert.alert(
           "Reminder Saved",
           "Your new reminder is active, but an older scheduled notification could not be cancelled.",
@@ -272,17 +286,100 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
             await clearLocalReminderSchedule(user.id);
           }
         } catch (restoreError) {
-          console.error("Failed to restore previous reminder data:", restoreError);
+          console.error(
+            "Failed to restore previous reminder data:",
+            restoreError,
+          );
         }
       }
       if (!savedSetting && Object.keys(newIds).length) {
         await cancelNotificationIds(newIds).catch((cancelError) => {
-          console.error("Failed to clean up newly scheduled reminders:", cancelError);
+          console.error(
+            "Failed to clean up newly scheduled reminders:",
+            cancelError,
+          );
         });
       }
       console.error("Error enabling workout reminder:", error);
       Alert.alert("Unable to Set Reminder", getErrorMessage(error));
       set({ error: getErrorMessage(error) });
+      return false;
+    }
+  },
+
+  updateReminderTime: async (hour, minute, activeDays) => {
+    const user = getAuthStore().getState().user;
+    if (!user) return false;
+
+    if (
+      !Number.isInteger(hour) ||
+      hour < 0 ||
+      hour > 23 ||
+      !Number.isInteger(minute) ||
+      minute < 0 ||
+      minute > 59
+    ) {
+      set({ error: "Please select a valid reminder time." });
+      return false;
+    }
+
+    const existing = get().setting;
+
+    // If reminders are already ON, update the time and reschedule.
+    if (existing?.is_enabled) {
+      return get().enableReminder(hour, minute, activeDays);
+    }
+
+    // If reminders are OFF, save only the preferred time.
+    // Do not request notification permissions or schedule anything.
+    try {
+      const days = [
+        ...new Set(
+          activeDays.length > 0 ? activeDays : (existing?.reminder_days ?? []),
+        ),
+      ];
+
+      const reminderTime = `${hour.toString().padStart(2, "0")}:${minute
+        .toString()
+        .padStart(2, "0")}:00`;
+
+      const { data, error } = await supabase
+        .from("workout_reminder_settings")
+        .upsert(
+          {
+            user_id: user.id,
+            is_enabled: false,
+            reminder_time: reminderTime,
+            reminder_days: days,
+            notification_ids: {},
+          },
+          { onConflict: "user_id" },
+        )
+        .select("id")
+        .single();
+
+      if (error) throw error;
+
+      set({
+        setting: {
+          id: data.id,
+          user_id: user.id,
+          is_enabled: false,
+          reminder_time: reminderTime,
+          reminder_days: days,
+          notification_ids: {},
+        },
+        error: null,
+      });
+
+      return true;
+    } catch (error) {
+      console.error("Error updating workout reminder time:", error);
+
+      Alert.alert("Update Failed", getErrorMessage(error));
+
+      set({ error: getErrorMessage(error) });
+
       return false;
     }
   },
