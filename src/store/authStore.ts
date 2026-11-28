@@ -127,7 +127,11 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         return;
       }
 
-      getDataStore().setState({ workoutList: [] });
+      getDataStore().setState({
+        workoutList: [],
+        workoutListLoaded: false,
+        workoutLoading: false,
+      });
       getProfileStore().getState().clearProfile();
     };
 

@@ -72,6 +72,7 @@ interface DataState {
   bodyParts: BodyPartType[];
   exercises: ExerciseType[];
   workoutList: WorkoutExerciseType[];
+  workoutListLoaded: boolean;
   loading: boolean;
   workoutLoading: boolean;
   error: string | null;
@@ -88,6 +89,7 @@ export const useDataStore = create<DataState>((set, get) => ({
   bodyParts: [],
   exercises: [],
   workoutList: [],
+  workoutListLoaded: false,
   loading: false,
   workoutLoading: false,
   error: null,
@@ -165,7 +167,7 @@ export const useDataStore = create<DataState>((set, get) => ({
   fetchWorkoutList: async () => {
     const user = getAuthStore().getState().user;
     if (!user) {
-      set({ workoutList: [] });
+      set({ workoutList: [], workoutListLoaded: false });
       return;
     }
 
@@ -238,7 +240,11 @@ export const useDataStore = create<DataState>((set, get) => ({
         dayOfWeek: item.day_of_week,
       }));
 
-      set({ workoutList: mappedData, workoutLoading: false });
+      set({
+        workoutList: mappedData,
+        workoutLoading: false,
+        workoutListLoaded: true,
+      });
     } catch (error) {
       console.error("Error fetching workout list:", error);
       set({ workoutLoading: false });

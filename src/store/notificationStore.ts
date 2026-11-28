@@ -1,8 +1,14 @@
 import {
   cancelReminder,
+  clearLocalReminderSchedule,
+  getCurrentTimeZone,
+  getScheduledNotificationIds,
+  loadLocalReminderSchedule,
   requestNotificationPermissions,
+  saveLocalReminderSchedule,
   scheduleDayReminder,
 } from "@/services/ReminderServices";
+import type { LocalReminderSchedule } from "@/services/ReminderServices";
 import { supabase } from "@/services/supabaseClient";
 import { Alert, Linking } from "react-native";
 import { create } from "zustand";
@@ -13,13 +19,15 @@ export interface WorkoutReminderSetting {
   id: number;
   user_id: string;
   is_enabled: boolean;
-  reminder_time: string | null; // "18:00:00"
-  notification_ids: Record<string, string>; // { Monday: "abc-id", Wednesday: "def-id" }
+  reminder_time: string | null;
+  reminder_days: string[];
+  notification_ids: Record<string, string>;
 }
 
 interface NotificationState {
   setting: WorkoutReminderSetting | null;
   loading: boolean;
+  syncing: boolean;
   error: string | null;
   fetchReminderSetting: () => Promise<void>;
   enableReminder: (
@@ -27,14 +35,83 @@ interface NotificationState {
     minute: number,
     activeDays: string[],
   ) => Promise<boolean>;
-  disableReminder: () => Promise<void>;
+  disableReminder: () => Promise<boolean>;
   syncReminderDays: (activeDays: string[]) => Promise<void>;
   clearReminderSetting: () => void;
+}
+
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "Unexpected reminder error";
+}
+
+function getSettingDays(setting: WorkoutReminderSetting): string[] {
+  return setting.reminder_days?.length
+    ? setting.reminder_days
+    : Object.keys(setting.notification_ids ?? {});
+}
+
+function mergeNotificationIds(
+  ...records: (Record<string, string> | null | undefined)[]
+): Record<string, string> {
+  return Object.assign({}, ...records);
+}
+
+async function cancelNotificationIds(ids: Record<string, string>) {
+  const results = await Promise.allSettled(Object.values(ids).map(cancelReminder));
+  const failure = results.find(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  if (failure) throw failure.reason;
+}
+
+async function scheduleDays(
+  days: string[],
+  hour: number,
+  minute: number,
+): Promise<Record<string, string>> {
+  const ids: Record<string, string> = {};
+  try {
+    for (const day of days) {
+      ids[day] = await scheduleDayReminder(day, hour, minute);
+    }
+    return ids;
+  } catch (error) {
+    await cancelNotificationIds(ids).catch((cancelError) => {
+      console.error("Failed to clean up partially scheduled reminders:", cancelError);
+    });
+    throw error;
+  }
+}
+
+function getScheduleSignature(
+  reminderTime: string,
+  activeDays: string[],
+): string {
+  return `${reminderTime.slice(0, 5)}|${[...activeDays].sort().join(",")}|${getCurrentTimeZone()}`;
+}
+
+function showNotificationPermissionAlert() {
+  Alert.alert(
+    "Permission Needed",
+    "Notifications are disabled. Enable them in Settings to receive workout reminders.",
+    [
+      { text: "Open Settings", onPress: () => Linking.openSettings() },
+      { text: "Cancel", style: "cancel" },
+    ],
+  );
+}
+
+function showApproximateTimingAlert() {
+  Alert.alert(
+    "Reminders May Be Delayed",
+    "Android exact-alarm access is off. The reminder is still scheduled, but Android may deliver it later than selected.",
+  );
 }
 
 export const useNotificationStore = create<NotificationState>((set, get) => ({
   setting: null,
   loading: false,
+  syncing: false,
   error: null,
 
   fetchReminderSetting: async () => {
@@ -43,6 +120,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       set({ setting: null, loading: false, error: null });
       return;
     }
+    if (get().loading || get().syncing) return;
 
     set({ loading: true, error: null });
     try {
@@ -51,151 +129,241 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
         .select("*")
         .eq("user_id", user.id)
         .maybeSingle();
-
       if (error) throw error;
-      set({
-        setting: data
-          ? { ...data, notification_ids: data.notification_ids || {} }
-          : null,
-        loading: false,
-      });
-    } catch (error: any) {
-      console.error("Error fetching reminder setting:", error);
-      set({
-        error: error.message ?? "Failed to load reminder",
-        loading: false,
-      });
+
+      const setting = data
+        ? ({
+            ...data,
+            reminder_days:
+              data.reminder_days ??
+              Object.keys(data.notification_ids ?? {}),
+            notification_ids: data.notification_ids ?? {},
+          } as WorkoutReminderSetting)
+        : null;
+      set({ setting });
+
+      if (!setting?.is_enabled) {
+        const localSchedule = await loadLocalReminderSchedule(user.id);
+        await cancelNotificationIds(
+          mergeNotificationIds(
+            localSchedule?.notificationIds,
+            setting?.notification_ids,
+          ),
+        );
+        await clearLocalReminderSchedule(user.id);
+
+        if (setting && Object.keys(setting.notification_ids).length > 0) {
+          const { error: clearError } = await supabase
+            .from("workout_reminder_settings")
+            .update({ notification_ids: {} })
+            .eq("user_id", user.id);
+          if (clearError) throw clearError;
+          set({
+            setting: { ...setting, notification_ids: {} },
+          });
+        }
+      }
+
+      set({ loading: false });
+    } catch (error) {
+      console.error("Error loading workout reminder:", error);
+      set({ error: getErrorMessage(error), loading: false });
     }
   },
 
-  enableReminder: async (
-    hour: number,
-    minute: number,
-    activeDays: string[],
-  ) => {
+  enableReminder: async (hour, minute, activeDays) => {
     const user = getAuthStore().getState().user;
     if (!user) return false;
-    if (activeDays.length === 0) return false;
 
-    const permissionStatus = await requestNotificationPermissions();
-    if (permissionStatus === "denied") {
-      Alert.alert(
-        "Permission Needed",
-        "Notifications are disabled. Please enable them in Settings to receive workout reminders.",
-        [
+    const days = [...new Set(activeDays)];
+    if (
+      !Number.isInteger(hour) ||
+      hour < 0 ||
+      hour > 23 ||
+      !Number.isInteger(minute) ||
+      minute < 0 ||
+      minute > 59 ||
+      days.length === 0
+    ) {
+      set({ error: "Choose a valid reminder time and at least one workout day." });
+      return false;
+    }
+
+    let newIds: Record<string, string> = {};
+    let savedSchedule = false;
+    let savedSetting = false;
+    let previousLocalSchedule: LocalReminderSchedule | null = null;
+    try {
+      const permissionStatus = await requestNotificationPermissions();
+      if (permissionStatus === "denied") {
+        showNotificationPermissionAlert();
+        return false;
+      }
+      if (permissionStatus === "partial") showApproximateTimingAlert();
+
+      previousLocalSchedule = await loadLocalReminderSchedule(user.id);
+      const existing = get().setting;
+      const reminderTime = `${hour.toString().padStart(2, "0")}:${minute
+        .toString()
+        .padStart(2, "0")}:00`;
+      const signature = getScheduleSignature(reminderTime, days);
+      newIds = await scheduleDays(days, hour, minute);
+
+      await saveLocalReminderSchedule(user.id, {
+        notificationIds: newIds,
+        signature,
+      });
+      savedSchedule = true;
+
+      const { data, error } = await supabase
+        .from("workout_reminder_settings")
+        .upsert(
           {
-            text: "Open Settings",
-            onPress: () => Linking.openSettings(),
+            user_id: user.id,
+            is_enabled: true,
+            reminder_time: reminderTime,
+            reminder_days: days,
+            notification_ids: {},
           },
-          {
-            text: "Cancel",
-            style: "cancel",
-          },
-        ],
+          { onConflict: "user_id" },
+        )
+        .select("id")
+        .single();
+      if (error) throw error;
+      savedSetting = true;
+
+      set({
+        setting: {
+          id: data.id,
+          user_id: user.id,
+          is_enabled: true,
+          reminder_time: reminderTime,
+          reminder_days: days,
+          notification_ids: {},
+        },
+        error: null,
+      });
+
+      const oldIds = mergeNotificationIds(
+        previousLocalSchedule?.notificationIds,
+        existing?.notification_ids,
       );
+      const newIdSet = new Set(Object.values(newIds));
+      try {
+        await cancelNotificationIds(
+          Object.fromEntries(
+            Object.entries(oldIds).filter(([, id]) => !newIdSet.has(id)),
+          ),
+        );
+      } catch (cleanupError) {
+        console.error("Could not cancel all previous reminder schedules:", cleanupError);
+        Alert.alert(
+          "Reminder Saved",
+          "Your new reminder is active, but an older scheduled notification could not be cancelled.",
+        );
+      }
+      return true;
+    } catch (error) {
+      if (savedSchedule && !savedSetting) {
+        try {
+          if (previousLocalSchedule) {
+            await saveLocalReminderSchedule(user.id, previousLocalSchedule);
+          } else {
+            await clearLocalReminderSchedule(user.id);
+          }
+        } catch (restoreError) {
+          console.error("Failed to restore previous reminder data:", restoreError);
+        }
+      }
+      if (!savedSetting && Object.keys(newIds).length) {
+        await cancelNotificationIds(newIds).catch((cancelError) => {
+          console.error("Failed to clean up newly scheduled reminders:", cancelError);
+        });
+      }
+      console.error("Error enabling workout reminder:", error);
+      Alert.alert("Unable to Set Reminder", getErrorMessage(error));
+      set({ error: getErrorMessage(error) });
       return false;
     }
-
-    // cancel any previously scheduled notifications first
-    const existing = get().setting;
-    if (existing?.notification_ids) {
-      await Promise.all(
-        Object.values(existing.notification_ids).map((id) =>
-          cancelReminder(id),
-        ),
-      );
-    }
-
-    // schedule one notification per active day
-    const notification_ids: Record<string, string> = {};
-    for (const day of activeDays) {
-      const id = await scheduleDayReminder(day, hour, minute);
-      if (id) notification_ids[day] = id;
-    }
-
-    if (Object.keys(notification_ids).length === 0) {
-      Alert.alert("Unable to Schedule", "We could not create your reminders.");
-      return false;
-    }
-
-    const reminder_time = `${hour.toString().padStart(2, "0")}:${minute
-      .toString()
-      .padStart(2, "0")}:00`;
-
-    const payload = {
-      user_id: user.id,
-      is_enabled: true,
-      reminder_time,
-      notification_ids,
-    };
-
-    const { error } = await supabase
-      .from("workout_reminder_settings")
-      .upsert(payload, { onConflict: "user_id" });
-
-    if (error) {
-      console.error("Error saving reminder setting:", error);
-      Alert.alert("Save Failed", "We scheduled it, but couldn't save it.");
-      return false;
-    }
-
-    await get().fetchReminderSetting();
-    return true;
   },
 
   disableReminder: async () => {
     const user = getAuthStore().getState().user;
-    if (!user) return;
+    if (!user) return false;
 
-    const existing = get().setting;
-    if (existing?.notification_ids) {
-      await Promise.all(
-        Object.values(existing.notification_ids).map((id) =>
-          cancelReminder(id),
+    try {
+      const existing = get().setting;
+      const { error } = await supabase
+        .from("workout_reminder_settings")
+        .update({ is_enabled: false, notification_ids: {} })
+        .eq("user_id", user.id);
+      if (error) throw error;
+
+      set({
+        setting: existing
+          ? { ...existing, is_enabled: false, notification_ids: {} }
+          : null,
+        error: null,
+      });
+      await cancelNotificationIds(
+        mergeNotificationIds(
+          (await loadLocalReminderSchedule(user.id))?.notificationIds,
+          existing?.notification_ids,
         ),
       );
+      await clearLocalReminderSchedule(user.id);
+      return true;
+    } catch (error) {
+      console.error("Error disabling workout reminder:", error);
+      Alert.alert("Update Failed", getErrorMessage(error));
+      set({ error: getErrorMessage(error) });
+      return false;
     }
-
-    const { error } = await supabase
-      .from("workout_reminder_settings")
-      .update({ is_enabled: false, notification_ids: {} })
-      .eq("user_id", user.id);
-
-    if (error) {
-      console.error("Error disabling reminder:", error);
-      Alert.alert("Update Failed", "We could not turn off your reminder.");
-      return;
-    }
-
-    await get().fetchReminderSetting();
   },
 
-  // Call this whenever workoutList's set of active days changes,
-  // so a currently-enabled reminder stays in sync (e.g. user adds/removes a day)
-  syncReminderDays: async (activeDays: string[]) => {
-    const existing = get().setting;
-    if (!existing?.is_enabled || !existing.reminder_time) return;
+  syncReminderDays: async (activeDays) => {
+    if (get().loading || get().syncing) return;
+    const setting = get().setting;
+    if (!setting?.is_enabled || !setting.reminder_time) return;
+    set({ syncing: true });
 
-    const currentDays = Object.keys(existing.notification_ids || {});
-    const sameSet =
-      currentDays.length === activeDays.length &&
-      currentDays.every((d) => activeDays.includes(d));
-    if (sameSet) return; // nothing changed
+    try {
+      if (activeDays.length === 0) {
+        await get().disableReminder();
+        return;
+      }
 
-    if (activeDays.length === 0) {
-      // no workout days left at all -> turn off
-      await get().disableReminder();
-      return;
+      const days = [...new Set(activeDays)];
+      const signature = getScheduleSignature(setting.reminder_time, days);
+      const schedule = await loadLocalReminderSchedule(setting.user_id);
+      const scheduledIds = await getScheduledNotificationIds();
+      const daysMatch =
+        JSON.stringify([...getSettingDays(setting)].sort()) ===
+        JSON.stringify([...days].sort());
+      const savedIds = Object.values(schedule?.notificationIds ?? {});
+      const allNotificationsExist =
+        savedIds.length === days.length &&
+        savedIds.every((id) => scheduledIds.has(id));
+
+      if (
+        daysMatch &&
+        schedule?.signature === signature &&
+        allNotificationsExist
+      ) {
+        return;
+      }
+
+      const [hour, minute] = setting.reminder_time.split(":").map(Number);
+      await get().enableReminder(hour, minute, days);
+    } catch (error) {
+      console.error("Failed to reconcile workout reminders:", error);
+      Alert.alert("Reminder Sync Failed", getErrorMessage(error));
+      set({ error: getErrorMessage(error) });
+    } finally {
+      set({ syncing: false });
     }
-
-    const [hourStr, minuteStr] = existing.reminder_time.split(":");
-    await get().enableReminder(
-      parseInt(hourStr, 10),
-      parseInt(minuteStr, 10),
-      activeDays,
-    );
   },
 
   clearReminderSetting: () =>
-    set({ setting: null, loading: false, error: null }),
+    set({ setting: null, loading: false, syncing: false, error: null }),
 }));

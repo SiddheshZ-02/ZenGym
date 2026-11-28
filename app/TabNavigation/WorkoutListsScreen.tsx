@@ -21,6 +21,7 @@ import React, {
   memo,
 } from "react";
 import {
+  AppState,
   RefreshControl,
   SectionList,
   StyleSheet,
@@ -199,6 +200,7 @@ SectionHeader.displayName = "SectionHeader";
 const WorkoutListsScreen = () => {
   const {
     workoutList,
+    workoutListLoaded,
     removeExerciseFromWorkout,
     workoutLoading,
     fetchWorkoutList,
@@ -207,6 +209,8 @@ const WorkoutListsScreen = () => {
 
   const {
     setting,
+    loading: reminderLoading,
+    syncing: reminderSyncing,
     fetchReminderSetting,
     enableReminder,
     disableReminder,
@@ -265,10 +269,45 @@ const WorkoutListsScreen = () => {
   }, [workoutList]);
 
   useEffect(() => {
-    if (setting?.is_enabled) syncReminderDays(activeDays);
+    if (
+      workoutListLoaded &&
+      !reminderLoading &&
+      setting?.is_enabled
+    ) {
+      syncReminderDays(activeDays);
+    }
     // syncReminderDays intentionally omitted if it's stable from the store;
     // keep it in deps only if it's memoized on the store side.
-  }, [activeDays, setting?.is_enabled, syncReminderDays]);
+  }, [
+    activeDays,
+    reminderLoading,
+    setting?.is_enabled,
+    syncReminderDays,
+    workoutListLoaded,
+  ]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (
+        state === "active" &&
+        workoutListLoaded &&
+        !reminderLoading &&
+        !reminderSyncing &&
+        setting?.is_enabled
+      ) {
+        void syncReminderDays(activeDays);
+      }
+    });
+
+    return () => subscription.remove();
+  }, [
+    activeDays,
+    reminderLoading,
+    reminderSyncing,
+    setting?.is_enabled,
+    syncReminderDays,
+    workoutListLoaded,
+  ]);
 
   // Grouped + flattened into SectionList sections. Memoized so this heavy
   // grouping only recomputes when workoutList actually changes.
@@ -392,8 +431,13 @@ const WorkoutListsScreen = () => {
       if (value) {
         setShowTimePicker(true);
       } else {
-        await disableReminder();
-        showToast("success", "Workout reminders turned off");
+        const success = await disableReminder();
+        showToast(
+          success ? "success" : "error",
+          success
+            ? "Workout reminders turned off"
+            : "Couldn't turn off workout reminders",
+        );
       }
     },
     [activeDays, disableReminder],
@@ -497,6 +541,7 @@ const WorkoutListsScreen = () => {
             <Switch
               value={isReminderOn}
               onValueChange={handleReminderToggle}
+              disabled={reminderLoading || reminderSyncing}
               trackColor={{ false: "#444", true: "#2a5c2a" }}
               thumbColor={isReminderOn ? "#32CD32" : "#888"}
             />

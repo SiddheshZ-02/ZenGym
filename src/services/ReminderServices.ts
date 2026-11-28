@@ -1,6 +1,13 @@
-import { PermissionsAndroid, Platform } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import type { SchedulableNotificationTriggerInput } from "expo-notifications";
+import { Platform } from "react-native";
 
 type NotificationsModule = typeof import("expo-notifications");
+
+export interface LocalReminderSchedule {
+  notificationIds: Record<string, string>;
+  signature: string;
+}
 
 let notificationsModulePromise: Promise<NotificationsModule | null> | null =
   null;
@@ -20,10 +27,7 @@ async function getNotificationsModule(): Promise<NotificationsModule | null> {
         return Notifications;
       })
       .catch((error) => {
-        console.warn(
-          "expo-notifications is unavailable in this runtime:",
-          error,
-        );
+        console.warn("expo-notifications is unavailable in this runtime:", error);
         return null;
       });
   }
@@ -41,31 +45,91 @@ const dayNameToWeekday: Record<string, number> = {
   Saturday: 7,
 };
 
-async function requestExactAlarmPermission() {
-  if (Platform.OS !== "android") return true;
-  if (Platform.Version < 31) return true;
-
-  const permission = "android.permission.SCHEDULE_EXACT_ALARM" as any;
-  const currentStatus = await PermissionsAndroid.check(permission);
-  if (currentStatus) return true;
-
-  const result = await PermissionsAndroid.request(permission);
-  return !!result;
+function getLocalScheduleKey(userId: string): string {
+  return `@zengym/local-workout-reminders/${userId}`;
 }
 
-export async function requestNotificationPermissions() {
+function isStringRecord(value: unknown): value is Record<string, string> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    Object.values(value).every((item) => typeof item === "string")
+  );
+}
+
+export function getCurrentTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+}
+
+export async function loadLocalReminderSchedule(
+  userId: string,
+): Promise<LocalReminderSchedule | null> {
+  const raw = await AsyncStorage.getItem(getLocalScheduleKey(userId));
+  if (!raw) return null;
+
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch (error) {
+    console.error("Stored local reminder schedule is invalid JSON:", error);
+    throw new Error("Saved reminder data is corrupted. Please reset the reminder.");
+  }
+
+  if (typeof value !== "object" || value === null || !("signature" in value)) {
+    throw new Error("Saved reminder data is invalid. Please reset the reminder.");
+  }
+
+  const schedule = value as { signature: unknown; notificationIds: unknown };
+  if (
+    typeof schedule.signature !== "string" ||
+    !isStringRecord(schedule.notificationIds)
+  ) {
+    throw new Error("Saved reminder data is invalid. Please reset the reminder.");
+  }
+
+  return {
+    signature: schedule.signature,
+    notificationIds: schedule.notificationIds,
+  };
+}
+
+export async function saveLocalReminderSchedule(
+  userId: string,
+  schedule: LocalReminderSchedule,
+): Promise<void> {
+  await AsyncStorage.setItem(
+    getLocalScheduleKey(userId),
+    JSON.stringify(schedule),
+  );
+}
+
+export async function clearLocalReminderSchedule(
+  userId: string,
+): Promise<void> {
+  await AsyncStorage.removeItem(getLocalScheduleKey(userId));
+}
+
+export async function getScheduledNotificationIds(): Promise<Set<string>> {
+  const Notifications = await getNotificationsModule();
+  if (!Notifications) {
+    throw new Error("Expo notifications are unavailable in this runtime.");
+  }
+
+  const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+  return new Set(scheduled.map(({ identifier }) => identifier));
+}
+
+export async function requestNotificationPermissions(): Promise<
+  "granted" | "denied" | "partial"
+> {
   const Notifications = await getNotificationsModule();
   if (!Notifications) return "denied";
 
-  const { status: existingStatus } = await Notifications.getPermissionsAsync();
-  let finalStatus = existingStatus;
-
-  if (existingStatus !== "granted") {
-    const { status } = await Notifications.requestPermissionsAsync();
-    finalStatus = status;
+  let permission = await Notifications.getPermissionsAsync();
+  if (permission.status !== "granted") {
+    permission = await Notifications.requestPermissionsAsync();
   }
-
-  if (finalStatus !== "granted") return finalStatus;
+  if (permission.status !== "granted") return "denied";
 
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("default", {
@@ -75,68 +139,73 @@ export async function requestNotificationPermissions() {
       lightColor: "#32CD32",
     });
 
-    const exactAlarmGranted = await requestExactAlarmPermission();
-    if (!exactAlarmGranted) {
-      console.warn(
-        "Exact alarm permission was not granted; reminders may be delayed by the OS.",
-      );
-      return "partial";
+    const exactAlarm = await Notifications.getExactAlarmPermissionsAsync();
+    if (!exactAlarm.granted) {
+      const requested =
+        await Notifications.requestExactAlarmPermissionsAsync();
+      if (!requested.granted) return "partial";
     }
   }
 
-  return finalStatus;
+  return "granted";
 }
 
 export async function scheduleDayReminder(
   dayOfWeek: string,
   hour: number,
   minute: number,
-) {
+): Promise<string> {
   const Notifications = await getNotificationsModule();
-  if (!Notifications) return null;
+  if (!Notifications) {
+    throw new Error("Expo notifications are unavailable in this runtime.");
+  }
 
   const weekday = dayNameToWeekday[dayOfWeek];
-  if (!weekday) return null;
+  if (
+    !weekday ||
+    !Number.isInteger(hour) ||
+    hour < 0 ||
+    hour > 23 ||
+    !Number.isInteger(minute) ||
+    minute < 0 ||
+    minute > 59
+  ) {
+    throw new Error("The selected workout reminder day or time is invalid.");
+  }
 
-  try {
-    const content = {
+  const trigger: SchedulableNotificationTriggerInput =
+    Platform.OS === "android"
+      ? {
+          type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
+          weekday,
+          hour,
+          minute,
+          channelId: "default",
+          delivery: "bestEffort",
+        }
+      : {
+          type: Notifications.SchedulableTriggerInputTypes.CALENDAR,
+          weekday,
+          hour,
+          minute,
+          repeats: true,
+        };
+
+  return Notifications.scheduleNotificationAsync({
+    content: {
       title: "Workout Reminder",
       body: `Time for your ${dayOfWeek} workout!`,
-      sound: true,
+      sound: "default",
       data: { day: dayOfWeek },
-    };
-
-    const triggerType =
-      Platform.OS === "android"
-        ? Notifications.SchedulableTriggerInputTypes.WEEKLY
-        : Notifications.SchedulableTriggerInputTypes.CALENDAR;
-
-    const id = await Notifications.scheduleNotificationAsync({
-      content,
-      trigger: {
-        type: triggerType,
-        weekday,
-        hour,
-        minute,
-        repeats: true,
-        ...(Platform.OS === "android" ? { channelId: "default" } : {}),
-      },
-    });
-
-    return id;
-  } catch (error) {
-    console.warn("Failed to schedule reminder notification:", error);
-    return null;
-  }
+    },
+    trigger,
+  });
 }
 
-export async function cancelReminder(notificationId: string) {
+export async function cancelReminder(notificationId: string): Promise<void> {
   const Notifications = await getNotificationsModule();
-  if (!Notifications) return;
-
-  try {
-    await Notifications.cancelScheduledNotificationAsync(notificationId);
-  } catch (error) {
-    console.warn("Failed to cancel reminder notification:", error);
+  if (!Notifications) {
+    throw new Error("Expo notifications are unavailable in this runtime.");
   }
+  await Notifications.cancelScheduledNotificationAsync(notificationId);
 }
