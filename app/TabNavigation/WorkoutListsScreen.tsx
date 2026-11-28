@@ -24,6 +24,7 @@ import {
   View,
   Modal,
   Switch,
+  ActivityIndicator,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -239,6 +240,8 @@ const WorkoutListsScreen = () => {
   const [premiumModalVisible, setPremiumModalVisible] = useState(false);
   const [selectedPremiumWorkout, setSelectedPremiumWorkout] =
     useState<any>(null);
+  const [logoutModalVisible, setLogoutModalVisible] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const workoutCount = workoutList.length;
 
@@ -382,10 +385,10 @@ const WorkoutListsScreen = () => {
   }, [fetchWorkoutList, fetchReminderSetting]);
 
   const handleLogout = useCallback(async () => {
+    setLoggingOut(true);
     await signOut();
     showToast("success", "Logged out successfully!");
-    router.replace("/Screen/Auth/LoginScreen");
-  }, [signOut, router]);
+  }, [signOut]);
 
   const removeWorkout = useCallback(
     async (id: number) => {
@@ -555,7 +558,10 @@ const WorkoutListsScreen = () => {
             </Text>
           </View>
 
-          <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
+          <TouchableOpacity
+            style={styles.logoutButton}
+            onPress={() => setLogoutModalVisible(true)}
+          >
             <AntDesign name="logout" size={24} color="#ff4444" />
           </TouchableOpacity>
         </View>
@@ -675,6 +681,42 @@ const WorkoutListsScreen = () => {
             >
               <Text style={styles.closeModalButtonText}>Cancel</Text>
             </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={logoutModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLogoutModalVisible(false)}
+      >
+        <View style={styles.logoutModalOverlay}>
+          <View style={styles.logoutModalCard}>
+            <Text style={styles.logoutModalTitle}>Log Out?</Text>
+            <Text style={styles.logoutModalMessage}>
+              Are you sure you want to log out?
+            </Text>
+            <View style={styles.logoutModalActions}>
+              <TouchableOpacity
+                style={[styles.logoutModalButton, styles.logoutCancelButton]}
+                onPress={() => setLogoutModalVisible(false)}
+                disabled={loggingOut}
+              >
+                <Text style={styles.logoutCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.logoutModalButton, styles.logoutConfirmButton]}
+                onPress={handleLogout}
+                disabled={loggingOut}
+              >
+                {loggingOut ? (
+                  <ActivityIndicator color="#000" />
+                ) : (
+                  <Text style={styles.logoutConfirmText}>Log Out</Text>
+                )}
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
@@ -924,6 +966,63 @@ const useStyles = createThemedStyles((_, responsive) => {
       alignItems: "center",
     },
     closeModalButtonText: { fontSize: fontSizes.md, color: "#fff" },
+    logoutModalOverlay: {
+      flex: 1,
+      backgroundColor: "rgba(0, 0, 0, 0.7)",
+      justifyContent: "center",
+      alignItems: "center",
+      padding: spacing.lg,
+    },
+    logoutModalCard: {
+      width: "100%",
+      maxWidth: 400,
+      backgroundColor: "#1a1a1a",
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: "#32CD32",
+      padding: spacing.lg,
+      alignItems: "center",
+    },
+    logoutModalTitle: {
+      color: "#fff",
+      fontSize: fontSizes.xl,
+      fontWeight: "700",
+      marginBottom: spacing.sm,
+    },
+    logoutModalMessage: {
+      color: "#ccc",
+      fontSize: fontSizes.md,
+      textAlign: "center",
+      marginBottom: spacing.lg,
+    },
+    logoutModalActions: {
+      width: "100%",
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    logoutModalButton: {
+      flex: 1,
+      minHeight: 48,
+      borderRadius: radius.md,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    logoutCancelButton: {
+      backgroundColor: "#2a2a2a",
+    },
+    logoutConfirmButton: {
+      backgroundColor: "#32CD32",
+    },
+    logoutCancelText: {
+      color: "#fff",
+      fontSize: fontSizes.md,
+      fontWeight: "600",
+    },
+    logoutConfirmText: {
+      color: "#000",
+      fontSize: fontSizes.md,
+      fontWeight: "700",
+    },
   });
 });
 

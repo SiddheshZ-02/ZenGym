@@ -12,6 +12,7 @@ import {
     ActivityIndicator,
     Alert,
     KeyboardAvoidingView,
+    Modal,
     Platform,
     RefreshControl,
     ScrollView,
@@ -166,6 +167,63 @@ const useStyles = createThemedStyles((_, responsive) => {
       justifyContent: "center",
       alignItems: "center",
     },
+    logoutModalOverlay: {
+      flex: 1,
+      backgroundColor: "rgba(0, 0, 0, 0.7)",
+      justifyContent: "center",
+      alignItems: "center",
+      padding: spacing.lg,
+    },
+    logoutModalCard: {
+      width: "100%",
+      maxWidth: 400,
+      backgroundColor: "#1a1a1a",
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: "#32CD32",
+      padding: spacing.lg,
+      alignItems: "center",
+    },
+    logoutModalTitle: {
+      color: "#fff",
+      fontSize: fontSizes.xl,
+      fontWeight: "700",
+      marginBottom: spacing.sm,
+    },
+    logoutModalMessage: {
+      color: "#ccc",
+      fontSize: fontSizes.md,
+      textAlign: "center",
+      marginBottom: spacing.lg,
+    },
+    logoutModalActions: {
+      width: "100%",
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    logoutModalButton: {
+      flex: 1,
+      minHeight: 48,
+      borderRadius: radius.md,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    logoutCancelButton: {
+      backgroundColor: "#2a2a2a",
+    },
+    logoutConfirmButton: {
+      backgroundColor: "#32CD32",
+    },
+    logoutCancelText: {
+      color: "#fff",
+      fontSize: fontSizes.md,
+      fontWeight: "600",
+    },
+    logoutConfirmText: {
+      color: "#000",
+      fontSize: fontSizes.md,
+      fontWeight: "700",
+    },
   });
 });
 
@@ -187,6 +245,8 @@ const ProfileScreen = () => {
   } | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [logoutModalVisible, setLogoutModalVisible] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const profileUsername = profile?.username ?? null;
@@ -280,9 +340,9 @@ const ProfileScreen = () => {
   };
 
   const handleLogout = async () => {
+    setLoggingOut(true);
     await signOut();
     showToast("success", "Logged out successfully!");
-    router.replace("/Screen/Auth/LoginScreen");
   };
 
   const handleDeleteAccount = () => {
@@ -333,7 +393,10 @@ const ProfileScreen = () => {
           <View style={styles.headerCenter}>
             <Text style={styles.headerTitle}>My Profile</Text>
           </View>
-          <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
+          <TouchableOpacity
+            style={styles.logoutButton}
+            onPress={() => setLogoutModalVisible(true)}
+          >
             <AntDesign name="logout" size={24} color="#FF4444" />
           </TouchableOpacity>
         </View>
@@ -435,6 +498,41 @@ const ProfileScreen = () => {
           </ScrollView>
         </KeyboardAvoidingView>
       </View>
+      <Modal
+        visible={logoutModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLogoutModalVisible(false)}
+      >
+        <View style={styles.logoutModalOverlay}>
+          <View style={styles.logoutModalCard}>
+            <Text style={styles.logoutModalTitle}>Log Out?</Text>
+            <Text style={styles.logoutModalMessage}>
+              Are you sure you want to log out?
+            </Text>
+            <View style={styles.logoutModalActions}>
+              <TouchableOpacity
+                style={[styles.logoutModalButton, styles.logoutCancelButton]}
+                onPress={() => setLogoutModalVisible(false)}
+                disabled={loggingOut}
+              >
+                <Text style={styles.logoutCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.logoutModalButton, styles.logoutConfirmButton]}
+                onPress={handleLogout}
+                disabled={loggingOut}
+              >
+                {loggingOut ? (
+                  <ActivityIndicator color="#000" />
+                ) : (
+                  <Text style={styles.logoutConfirmText}>Log Out</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };

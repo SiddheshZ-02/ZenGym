@@ -19,7 +19,7 @@ async function getNotificationsModule(): Promise<NotificationsModule | null> {
         Notifications.setNotificationHandler({
           handleNotification: async () => ({
             shouldPlaySound: true,
-            shouldSetBadge: false,
+            shouldSetBadge: true,
             shouldShowBanner: true,
             shouldShowList: true,
           }),
@@ -27,7 +27,10 @@ async function getNotificationsModule(): Promise<NotificationsModule | null> {
         return Notifications;
       })
       .catch((error) => {
-        console.warn("expo-notifications is unavailable in this runtime:", error);
+        console.warn(
+          "expo-notifications is unavailable in this runtime:",
+          error,
+        );
         return null;
       });
   }
@@ -72,11 +75,15 @@ export async function loadLocalReminderSchedule(
     value = JSON.parse(raw);
   } catch (error) {
     console.error("Stored local reminder schedule is invalid JSON:", error);
-    throw new Error("Saved reminder data is corrupted. Please reset the reminder.");
+    throw new Error(
+      "Saved reminder data is corrupted. Please reset the reminder.",
+    );
   }
 
   if (typeof value !== "object" || value === null || !("signature" in value)) {
-    throw new Error("Saved reminder data is invalid. Please reset the reminder.");
+    throw new Error(
+      "Saved reminder data is invalid. Please reset the reminder.",
+    );
   }
 
   const schedule = value as { signature: unknown; notificationIds: unknown };
@@ -84,7 +91,9 @@ export async function loadLocalReminderSchedule(
     typeof schedule.signature !== "string" ||
     !isStringRecord(schedule.notificationIds)
   ) {
-    throw new Error("Saved reminder data is invalid. Please reset the reminder.");
+    throw new Error(
+      "Saved reminder data is invalid. Please reset the reminder.",
+    );
   }
 
   return {
@@ -141,8 +150,7 @@ export async function requestNotificationPermissions(): Promise<
 
     const exactAlarm = await Notifications.getExactAlarmPermissionsAsync();
     if (!exactAlarm.granted) {
-      const requested =
-        await Notifications.requestExactAlarmPermissionsAsync();
+      const requested = await Notifications.requestExactAlarmPermissionsAsync();
       if (!requested.granted) return "partial";
     }
   }

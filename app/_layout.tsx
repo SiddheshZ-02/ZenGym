@@ -257,9 +257,21 @@ const App = () => {
               <Stack screenOptions={{ headerShown: false }}>
                 <Stack.Screen name="index" />
                 <Stack.Screen name="Screen/Auth/index" />
-                <Stack.Screen name="Screen/Auth/LoginScreen" />
-                <Stack.Screen name="Screen/Auth/SignupScreen" />
-                <Stack.Screen name="TabNavigation" />
+                <Stack.Screen
+                  name="Screen/Auth/LoginScreen"
+                  options={{
+                    animation: "slide_from_left",
+                    animationTypeForReplace: "push",
+                  }}
+                />
+                <Stack.Screen name="Screen/Auth/SignupScreen"  options={{
+                    animation: "slide_from_right",
+                    animationTypeForReplace: "push",
+                  }} />
+                <Stack.Screen name="TabNavigation"  options={{
+                    animation: "slide_from_right",
+                    animationTypeForReplace: "push",
+                  }}/>
                 <Stack.Screen name="Screen/BodyPart/BodyPartScreen" />
                 <Stack.Screen name="Screen/ExerciseDetails/ExerciseDetailsScreen" />
                 <Stack.Screen name="Screen/Profile/ProfileScreen" />

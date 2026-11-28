@@ -3,24 +3,24 @@ import { useScreenGuard } from "@/services/screenCaptureGuard";
 import { useAuthStore } from "@/store/authStore";
 import { showToast } from "@/utils/toast";
 import {
-    passwordSchema,
-    validateEmail,
-    validateSignUpFields,
+  passwordSchema,
+  validateEmail,
+  validateSignUpFields,
 } from "@/utils/validation";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
 import {
-    ActivityIndicator,
-    Image,
-    KeyboardAvoidingView,
-    Platform,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -207,6 +207,7 @@ export default function SignupScreen() {
   const router = useRouter();
   const { signUp, signInWithGoogle, loading } = useAuthStore();
   const styles = useStyles();
+  const [isPasswordFocused, setIsPasswordFocused] = useState(false);
 
   useScreenGuard({
     preventCapture: true,
@@ -333,7 +334,11 @@ export default function SignupScreen() {
                 placeholder="Password"
                 value={password}
                 onChangeText={setPassword}
-                onBlur={onPasswordBlur}
+                onFocus={() => setIsPasswordFocused(true)}
+                onBlur={() => {
+                  setIsPasswordFocused(false);
+                  onPasswordBlur();
+                }}
                 secureTextEntry={!showPassword}
                 placeholderTextColor="#888"
                 textContentType="newPassword"
@@ -350,28 +355,34 @@ export default function SignupScreen() {
                 />
               </TouchableOpacity>
             </View>
-            <View style={styles.requirementsBox}>
-              <RequirementRow
-               label="At least 6 characters"
-                ok={passwordRequirements.hasLength}
-              />
-              <RequirementRow
-                label="Uppercase letter"
-                ok={passwordRequirements.hasUpper}
-              />
-              <RequirementRow
-                label="Lowercase letter"
-                ok={passwordRequirements.hasLower}
-              />
-              <RequirementRow
-                label="Number"
-                ok={passwordRequirements.hasNumber}
-              />
-              <RequirementRow
-                label="Special character"
-                ok={passwordRequirements.hasSpecial}
-              />
-            </View>
+            {isPasswordFocused && (
+              <View style={styles.requirementsBox}>
+                <RequirementRow
+                  label="At least 6 characters"
+                  ok={passwordRequirements.hasLength}
+                />
+
+                <RequirementRow
+                  label="Uppercase letter"
+                  ok={passwordRequirements.hasUpper}
+                />
+
+                <RequirementRow
+                  label="Lowercase letter"
+                  ok={passwordRequirements.hasLower}
+                />
+
+                <RequirementRow
+                  label="Number"
+                  ok={passwordRequirements.hasNumber}
+                />
+
+                <RequirementRow
+                  label="Special character"
+                  ok={passwordRequirements.hasSpecial}
+                />
+              </View>
+            )}
 
             <View style={styles.passwordContainer}>
               <TextInput
