@@ -3,10 +3,6 @@ import { useRootNavigationState, useRouter, useSegments } from "expo-router";
 import React, { ReactNode, useEffect } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 
-const AUTH_ALLOWLIST_SEGMENTS = new Set(["Screen", "Auth", "auth-callback"]);
-
-const AUTH_RESTRICTED_FIRST_SEGMENT = new Set(["Screen", "auth-callback"]);
-
 const TAB_REQUIRED_AUTH_FIRST_SEGMENT = new Set(["TabNavigation"]);
 
 function userHasAccess(
@@ -20,23 +16,15 @@ function userHasAccess(
   }
 
   const isTabArea = TAB_REQUIRED_AUTH_FIRST_SEGMENT.has(firstSegment);
-  const isAuthArea = AUTH_RESTRICTED_FIRST_SEGMENT.has(firstSegment);
-
   if (isTabArea && !session) {
     return "redirect-to-login";
   }
 
-  if (isAuthArea && segments[1] === "Auth" && session) {
-    return "redirect-to-home";
-  }
-
-  if (!isAuthArea && !isTabArea) {
-    const needsAuth = firstSegment === "Screen";
-    if (needsAuth && !session) {
-      const second = segments[1];
-      if (second && !AUTH_ALLOWLIST_SEGMENTS.has(second)) {
-        return "redirect-to-login";
-      }
+  if (firstSegment === "Screen") {
+    if (segments[1] === "Auth") {
+      if (session) return "redirect-to-home";
+    } else if (!session) {
+      return "redirect-to-login";
     }
   }
 

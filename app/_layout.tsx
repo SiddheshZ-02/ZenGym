@@ -1,6 +1,5 @@
 import { AuthRouteGuard } from "@/components/AuthRouteGuard";
 import NetworkStatusAlert from "@/components/NetworkStatusAlert";
-import { SecurityOverlay } from "@/components/SecurityOverlay";
 import { AppSystemProvider } from "@/constants/responsive";
 import {
   setGlobalScreenCapturePolicy,
@@ -209,7 +208,7 @@ const App = () => {
   useEffect(() => {
     async function setupNavigationBar() {
       try {
-        await NavigationBar.setButtonStyleAsync("light");
+        NavigationBar.setStyle("light");
       } catch (e) {
         console.warn("Navigation bar setup error:", e);
       }
@@ -254,18 +253,20 @@ const App = () => {
             }}
           >
             <NetworkStatusAlert />
-            <Stack screenOptions={{ headerShown: false }}>
-              <Stack.Screen name="index" />
-              <Stack.Screen name="Screen/Auth/index" />
-              <Stack.Screen name="Screen/Auth/LoginScreen" />
-              <Stack.Screen name="Screen/Auth/SignupScreen" />
-              <Stack.Screen name="TabNavigation" />
-              <Stack.Screen name="Screen/BodyPart/BodyPartScreen" />
-              <Stack.Screen name="Screen/ExerciseDetails/ExerciseDetailsScreen" />
-              <Stack.Screen name="Screen/Profile/ProfileScreen" />
-              <Stack.Screen name="Screen/Products/ProductsScreen" />
-              <Stack.Screen name="Screen/Plans/PlansScreen" />
-            </Stack>
+            <AuthRouteGuard>
+              <Stack screenOptions={{ headerShown: false }}>
+                <Stack.Screen name="index" />
+                <Stack.Screen name="Screen/Auth/index" />
+                <Stack.Screen name="Screen/Auth/LoginScreen" />
+                <Stack.Screen name="Screen/Auth/SignupScreen" />
+                <Stack.Screen name="TabNavigation" />
+                <Stack.Screen name="Screen/BodyPart/BodyPartScreen" />
+                <Stack.Screen name="Screen/ExerciseDetails/ExerciseDetailsScreen" />
+                <Stack.Screen name="Screen/Profile/ProfileScreen" />
+                <Stack.Screen name="Screen/Products/ProductsScreen" />
+                <Stack.Screen name="Screen/Plans/PlansScreen" />
+              </Stack>
+            </AuthRouteGuard>
 
             <Toast />
           </View>

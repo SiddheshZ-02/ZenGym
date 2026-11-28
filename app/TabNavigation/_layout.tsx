@@ -5,11 +5,11 @@ import FontAwesome5 from "@expo/vector-icons/FontAwesome5";
 import { Tabs, useRouter } from "expo-router";
 import React, { useEffect } from "react";
 import {
-    ActivityIndicator,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -66,7 +66,7 @@ const TabsLayout = () => {
       screenOptions={{
         headerShown: false,
       }}
-      tabBar={({ state, descriptors, navigation }) => {
+      tabBar={({ state, descriptors }) => {
         // Only show tabs that are visible (href !== null)
         const visibleRoutes = state.routes.filter((route) => {
           const options = descriptors[route.key].options as any;
@@ -90,14 +90,8 @@ const TabsLayout = () => {
                 const isFocused = state.routes[state.index].key === route.key;
 
                 const onPress = () => {
-                  const event = navigation.emit({
-                    type: "tabPress",
-                    target: route.key,
-                    canPreventDefault: true,
-                  });
-
-                  if (!isFocused && !event.defaultPrevented) {
-                    navigation.navigate(route.name);
+                  if (!isFocused) {
+                    router.navigate(`/TabNavigation/${route.name}` as any);
                   }
                 };
 

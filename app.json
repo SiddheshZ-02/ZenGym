@@ -7,7 +7,7 @@
     "icon": "./assets/images/ZG.png",
     "scheme": "zengym",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
+   
     "ios": {
       "supportsTablet": true
     },
@@ -16,13 +16,11 @@
         "foregroundImage": "./assets/images/ZG.png",
         "backgroundColor": "#000000"
       },
-      "edgeToEdgeEnabled": true,
       "permissions": [
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.SCHEDULE_EXACT_ALARM"
       ],
-      "package": "com.siddhesh14.zengym",
-      "launchMode": "singleTask"
+      "package": "com.siddhesh14.zengym"
     },
     "web": {
       "bundler": "metro",
@@ -56,7 +54,11 @@
       ],
       "@react-native-google-signin/google-signin",
       "@react-native-community/datetimepicker",
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-font",
+      "expo-image",
+      "expo-status-bar",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true

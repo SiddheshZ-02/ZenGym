@@ -10,10 +10,12 @@ import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  FlatList, RefreshControl, StyleSheet,
+  FlatList,
+  RefreshControl,
+  StyleSheet,
   Text,
   TouchableOpacity,
-  View
+  View,
 } from "react-native";
 
 interface ExerciseProps {
@@ -61,7 +63,13 @@ const useStyles = createThemedStyles((_, responsive) => {
       backgroundColor: "#1a1a1a",
     },
     bodyPartImage: {
-      ...StyleSheet.absoluteFillObject,
+      width: "100%",
+      height: "100%",
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
       backgroundColor: "#1a1a1a",
     },
     bodyPartLabel: {
@@ -152,12 +160,12 @@ const Exercise = ({ ListHeaderComponent }: ExerciseProps) => {
 
   const renderItem = useCallback(
     ({ item }: { item: any }) => {
-      const imageSource = item.image_url
-        ? { uri: item.image_url }
+      const imageSource = item?.image_url?.trim()
+        ? { uri: item.image_url.trim() }
         : {
-            uri:
-              "https://placehold.co/180x180/32CD32/000?text=" +
-              encodeURIComponent(item.name),
+            uri: `https://placehold.co/180x180/32CD32/000?text=${encodeURIComponent(
+              item?.name || "Exercise",
+            )}`,
           };
 
       return (

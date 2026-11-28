@@ -1,23 +1,37 @@
 import { supabase } from "@/services/supabaseClient";
-import {
-  GoogleSignin,
-  statusCodes,
-} from "@react-native-google-signin/google-signin";
 import { AuthError, Session, User } from "@supabase/supabase-js";
-import * as WebBrowser from "expo-web-browser";
 import { Platform } from "react-native";
 import { create } from "zustand";
 
-GoogleSignin.configure({
-  webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
-  scopes: [
-    "https://www.googleapis.com/auth/userinfo.profile",
-    "https://www.googleapis.com/auth/userinfo.email",
-  ],
-});
-
 const getDataStore = () => require("./dataStore").useDataStore;
 const getProfileStore = () => require("./profileStore").useProfileStore;
+
+async function getNativeGoogleSignin() {
+  if (Platform.OS === "web") return null;
+
+  try {
+    const googleSigninModule =
+      await import("@react-native-google-signin/google-signin");
+    const GoogleSignin = googleSigninModule.GoogleSignin;
+    GoogleSignin.configure({
+      webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+      scopes: [
+        "https://www.googleapis.com/auth/userinfo.profile",
+        "https://www.googleapis.com/auth/userinfo.email",
+      ],
+    });
+    return {
+      GoogleSignin,
+      statusCodes: googleSigninModule.statusCodes,
+    };
+  } catch (error) {
+    console.error(
+      "Native Google Sign-In is unavailable. A development build is required.",
+      error,
+    );
+    return null;
+  }
+}
 
 const GENERIC_AUTH_ERROR = "Invalid email or password";
 const GENERIC_ACTION_ERROR = "Something went wrong. Please try again.";
@@ -184,12 +198,15 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     try {
       if (Platform.OS === "web") {
         // Web OAuth flow
+        const redirectTo =
+          typeof window !== "undefined"
+            ? `${window.location.origin}/auth-callback`
+            : "zengym://auth-callback";
 
-        const { data, error } = await supabase.auth.signInWithOAuth({
+        const { error } = await supabase.auth.signInWithOAuth({
           provider: "google",
           options: {
-            redirectTo: "zengym://auth-callback",
-            skipBrowserRedirect: true,
+            redirectTo,
             queryParams: {
               prompt: "select_account", // This forces the account picker on web
             },
@@ -202,31 +219,19 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
           set({ error: safeMsg });
           return { error: toSafeAuthError(error, safeMsg) };
         }
-
-        if (data?.url) {
-          const result = await WebBrowser.openAuthSessionAsync(
-            data.url,
-            "zengym://auth-callback",
-          );
-
-          if (result.type === "success" && result.url) {
-            const { error } = await supabase.auth.exchangeCodeForSession(
-              new URL(result.url).searchParams.get("code") || "",
-            );
-            if (error) {
-              const safeMsg = sanitizeAuthErrorMessage(error, "oauth");
-              console.error("OAuth code exchange error (raw):", error.message);
-              set({ error: safeMsg });
-              return { error: toSafeAuthError(error, safeMsg) };
-            }
-          } else {
-            return {
-              error: new AuthError("Sign-in cancelled", 400) as AuthError,
-            };
-          }
-        }
       } else {
         // Native Google Sign-In
+        const googleSigninModule = await getNativeGoogleSignin();
+        if (!googleSigninModule) {
+          const error = new AuthError(
+            "Google sign-in is unavailable. Install a development build.",
+            400,
+          );
+          set({ error: error.message });
+          return { error };
+        }
+        const { GoogleSignin } = googleSigninModule;
+
         await GoogleSignin.hasPlayServices();
         // Clear any existing sign-in to force account picker
         try {
@@ -257,11 +262,16 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       return { error: null };
     } catch (err: any) {
       let errorMessage = "Something went wrong";
-      if (err.code === statusCodes.SIGN_IN_CANCELLED) {
+      const googleSigninModule = await getNativeGoogleSignin();
+      const statusCodes = googleSigninModule?.statusCodes;
+      if (statusCodes && err.code === statusCodes.SIGN_IN_CANCELLED) {
         errorMessage = "Sign-in cancelled";
-      } else if (err.code === statusCodes.IN_PROGRESS) {
+      } else if (statusCodes && err.code === statusCodes.IN_PROGRESS) {
         errorMessage = "Sign-in in progress";
-      } else if (err.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
+      } else if (
+        statusCodes &&
+        err.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE
+      ) {
         errorMessage = "Play services not available";
       } else if (err.message) {
         errorMessage = err.message;
@@ -280,8 +290,10 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       // Sign out of Google first if we're on native
       if (Platform.OS !== "web") {
         try {
-          // Try to sign out of Google, ignore any errors
-          await GoogleSignin.signOut();
+          const googleSigninModule = await getNativeGoogleSignin();
+          if (googleSigninModule) {
+            await googleSigninModule.GoogleSignin.signOut();
+          }
         } catch (googleErr) {
           console.error("Google sign out error (ignoring):", googleErr);
         }
