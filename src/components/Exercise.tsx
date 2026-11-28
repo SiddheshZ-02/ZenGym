@@ -5,11 +5,11 @@ import {
   useResponsive,
 } from "@/constants/responsive";
 import { useDataStore } from "@/store/dataStore";
+import SkeletonPulse from "@/components/SkeletonPulse";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   FlatList,
   RefreshControl,
   StyleSheet,
@@ -26,12 +26,6 @@ const useStyles = createThemedStyles((_, responsive) => {
   const { spacing, radius, fontSizes, ms, containerMaxWidth } = responsive;
 
   return StyleSheet.create({
-    loadingState: {
-      flex: 1,
-      justifyContent: "center",
-      alignItems: "center",
-      backgroundColor: "#000",
-    },
     sectionShell: {
       width: "100%",
       maxWidth: containerMaxWidth,
@@ -91,6 +85,15 @@ const useStyles = createThemedStyles((_, responsive) => {
       flex: 1,
       margin: spacing.xs,
       minHeight: ms(170),
+    },
+    skeletonLabel: {
+      position: "absolute",
+      left: spacing.sm,
+      bottom: spacing.sm,
+      width: "58%",
+      height: ms(28),
+      borderRadius: radius.lg,
+      backgroundColor: "#303030",
     },
   });
 });
@@ -160,6 +163,18 @@ const Exercise = ({ ListHeaderComponent }: ExerciseProps) => {
 
   const renderItem = useCallback(
     ({ item }: { item: any }) => {
+      if (loading) {
+        return (
+          <View style={[styles.bodyPartTouch, { width: cardWidth }]}>
+            <SkeletonPulse style={{ flex: 1 }}>
+              <View style={styles.bodyPartCard}>
+                <View style={styles.skeletonLabel} />
+              </View>
+            </SkeletonPulse>
+          </View>
+        );
+      }
+
       const imageSource = item?.image_url?.trim()
         ? { uri: item.image_url.trim() }
         : {
@@ -192,23 +207,20 @@ const Exercise = ({ ListHeaderComponent }: ExerciseProps) => {
       styles.bodyPartCard,
       styles.bodyPartImage,
       styles.bodyPartLabel,
+      styles.skeletonLabel,
       cardWidth,
       handleBodyPart,
+      loading,
     ],
   );
 
-  // NOW EARLY RETURN IS AFTER ALL HOOKS
-  if (loading) {
-    return (
-      <View style={styles.loadingState}>
-        <ActivityIndicator size="large" color="#32CD32" />
-      </View>
-    );
-  }
-
   return (
     <FlatList
-      data={bodyParts}
+      data={
+        loading
+          ? Array.from({ length: 6 }, (_, index) => ({ id: -index - 1 }))
+          : bodyParts
+      }
       contentContainerStyle={styles.gridContent}
       numColumns={columns}
       showsVerticalScrollIndicator={false}

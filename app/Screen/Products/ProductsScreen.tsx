@@ -1,10 +1,10 @@
 import { createThemedStyles } from "@/constants/responsive";
+import SkeletonPulse from "@/components/SkeletonPulse";
 import { supabase } from "@/services/supabaseClient";
 import { Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   FlatList,
   Image,
   Linking,
@@ -88,9 +88,16 @@ const useStyles = createThemedStyles((_, responsive) => {
     },
     loadingWrap: {
       flex: 1,
-      justifyContent: "center",
-      alignItems: "center",
       backgroundColor: "#000",
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.md,
+    },
+    skeletonSlide: {
+      height: Math.max(hp(200), 180),
+      width: slideWidth,
+      borderRadius: radius.xl,
+      backgroundColor: "#1a1a1a",
+      marginBottom: spacing.lg,
     },
   });
 });
@@ -208,7 +215,10 @@ const ProductsScreen = () => {
             </TouchableOpacity>
           </View>
           <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color="#32CD32" />
+            <SkeletonPulse>
+              <View style={styles.skeletonSlide} />
+              <View style={styles.skeletonSlide} />
+            </SkeletonPulse>
           </View>
         </View>
       </SafeAreaView>

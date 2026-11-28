@@ -5,10 +5,10 @@ import React, {
   useEffect,
 } from "react";
 import {
-  ActivityIndicator,
   FlatList,
   RefreshControl,
   StyleSheet,
+  ScrollView,
   Text,
   TextInput,
   TouchableOpacity,
@@ -20,6 +20,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import PremiumUnlockModal from "@/components/PremiumUnlockModal";
+import SkeletonPulse from "@/components/SkeletonPulse";
 import { createThemedStyles } from "@/constants/responsive";
 import { ExerciseType, useDataStore } from "@/store/dataStore";
 import { Feather, Fontisto, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -145,14 +146,6 @@ const BodyPartScreen = () => {
     [handleDetails, unlockMap, styles],
   );
 
-  if (loading) {
-    return (
-      <View style={styles.emptyState}>
-        <ActivityIndicator size="large" color="#32CD32" />
-      </View>
-    );
-  }
-
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.screen}>
@@ -184,23 +177,40 @@ const BodyPartScreen = () => {
           </View>
         </View>
 
-        <FlatList
-          data={filteredParts}
-          renderItem={renderItem}
-          keyExtractor={(item) => item.id.toString()}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.listContent}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              colors={["#32CD32"]}
-            />
-          }
-          removeClippedSubviews={true}
-          windowSize={10}
-          maxToRenderPerBatch={8}
-        />
+        {loading ? (
+          <ScrollView contentContainerStyle={styles.listContent}>
+            <SkeletonPulse>
+              {Array.from({ length: 5 }, (_, index) => (
+                <View key={index} style={styles.skeletonCard}>
+                  <View style={styles.skeletonImage} />
+                  <View style={styles.cardInfo}>
+                    <View style={styles.skeletonLine} />
+                    <View style={styles.skeletonLineShort} />
+                    <View style={styles.skeletonLineTarget} />
+                  </View>
+                </View>
+              ))}
+            </SkeletonPulse>
+          </ScrollView>
+        ) : (
+          <FlatList
+            data={filteredParts}
+            renderItem={renderItem}
+            keyExtractor={(item) => item.id.toString()}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.listContent}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                colors={["#32CD32"]}
+              />
+            }
+            removeClippedSubviews={true}
+            windowSize={10}
+            maxToRenderPerBatch={8}
+          />
+        )}
       </View>
 
       <PremiumUnlockModal
@@ -403,6 +413,41 @@ const useStyles = createThemedStyles((_, responsive) => {
       padding: spacing.sm, // Reduced padding
       marginBottom: spacing.md,
       alignItems: "center",
+    },
+    skeletonCard: {
+      flexDirection: "row",
+      backgroundColor: "#1a1a1a",
+      borderRadius: radius.lg,
+      padding: spacing.sm,
+      marginBottom: spacing.md,
+      alignItems: "center",
+    },
+    skeletonImage: {
+      width: imageSize,
+      height: imageSize,
+      borderRadius: radius.md,
+      backgroundColor: "#303030",
+      marginRight: spacing.md,
+    },
+    skeletonLine: {
+      width: "78%",
+      height: ms(15),
+      borderRadius: radius.sm,
+      backgroundColor: "#303030",
+      marginBottom: spacing.sm,
+    },
+    skeletonLineShort: {
+      width: "45%",
+      height: ms(12),
+      borderRadius: radius.sm,
+      backgroundColor: "#303030",
+      marginBottom: spacing.sm,
+    },
+    skeletonLineTarget: {
+      width: "62%",
+      height: ms(11),
+      borderRadius: radius.sm,
+      backgroundColor: "#303030",
     },
 
     // Premium Card - Smaller

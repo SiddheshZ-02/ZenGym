@@ -21,7 +21,6 @@ import React, {
   memo,
 } from "react";
 import {
-  ActivityIndicator,
   RefreshControl,
   SectionList,
   StyleSheet,
@@ -35,6 +34,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import TimePickerModal from "@/components/TimePickerModal";
 import PremiumUnlockModal from "@/components/PremiumUnlockModal";
+import SkeletonPulse from "@/components/SkeletonPulse";
 
 const DAYS_OF_WEEK = [
   "Monday",
@@ -505,7 +505,18 @@ const WorkoutListsScreen = () => {
 
         {workoutLoading ? (
           <View style={styles.loadingState}>
-            <ActivityIndicator size="large" color="#32CD32" />
+            <SkeletonPulse style={styles.loadingSkeletonPulse}>
+              {Array.from({ length: 4 }, (_, index) => (
+                <View key={index} style={styles.loadingSkeletonCard}>
+                  <View style={styles.loadingSkeletonImage} />
+                  <View style={styles.flex1}>
+                    <View style={styles.loadingSkeletonLine} />
+                    <View style={styles.loadingSkeletonLineShort} />
+                  </View>
+                  <View style={styles.loadingSkeletonAction} />
+                </View>
+              ))}
+            </SkeletonPulse>
           </View>
         ) : workoutCount === 0 ? (
           <View style={styles.emptyState}>
@@ -628,7 +639,43 @@ const useStyles = createThemedStyles((_, responsive) => {
     reminderBarTitle: { color: "#fff", fontWeight: "600", fontSize: fontSizes.md },
     reminderBarSubtitle: { color: "#999", fontSize: fontSizes.xs, marginTop: 2 },
 
-    loadingState: { flex: 1, justifyContent: "center", alignItems: "center" },
+    loadingState: { flex: 1, padding: spacing.md },
+    loadingSkeletonPulse: { width: "100%" },
+    loadingSkeletonCard: {
+      flexDirection: "row",
+      backgroundColor: "#1a1a1a",
+      borderRadius: radius.lg,
+      padding: spacing.sm,
+      marginBottom: spacing.md,
+      alignItems: "center",
+    },
+    loadingSkeletonImage: {
+      width: imageSize,
+      height: imageSize,
+      borderRadius: radius.md,
+      backgroundColor: "#303030",
+      marginRight: spacing.md,
+    },
+    loadingSkeletonLine: {
+      width: "78%",
+      height: ms(16),
+      borderRadius: radius.sm,
+      backgroundColor: "#303030",
+      marginBottom: spacing.sm,
+    },
+    loadingSkeletonLineShort: {
+      width: "52%",
+      height: ms(12),
+      borderRadius: radius.sm,
+      backgroundColor: "#303030",
+    },
+    loadingSkeletonAction: {
+      width: ms(32),
+      height: ms(32),
+      borderRadius: radius.md,
+      backgroundColor: "#303030",
+      marginLeft: spacing.xs,
+    },
     emptyState: {
       flex: 1,
       justifyContent: "center",
