@@ -1,9 +1,8 @@
 import React, {
-  useEffect,
-  useRef,
   useState,
   useCallback,
   useMemo,
+  useEffect,
 } from "react";
 import {
   ActivityIndicator,
@@ -24,35 +23,10 @@ import PremiumUnlockModal from "@/components/PremiumUnlockModal";
 import { createThemedStyles } from "@/constants/responsive";
 import { ExerciseType, useDataStore } from "@/store/dataStore";
 import { Feather, Fontisto, MaterialCommunityIcons } from "@expo/vector-icons";
-import AntDesign from "@expo/vector-icons/AntDesign";
 import { Image } from "expo-image";
-
-// ====================== COUNTDOWN ======================
-const CountdownTimer = React.memo(({ expiry }: { expiry: number }) => {
-  const [timeLeft, setTimeLeft] = useState(expiry - Date.now());
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      const remaining = expiry - Date.now();
-      setTimeLeft(Math.max(0, remaining));
-      if (remaining <= 0) clearInterval(interval);
-    }, 30000);
-
-    return () => clearInterval(interval);
-  }, [expiry]);
-
-  const formatted = useMemo(() => formatRemaining(timeLeft), [timeLeft]);
-
-  return (
-    <Text style={{ color: "#32CD32", fontWeight: "700", fontSize: 13 }}>
-      {formatted}
-    </Text>
-  );
-});
 
 // ====================== MAIN SCREEN ======================
 const BodyPartScreen = () => {
-  const [filteredParts, setFilteredParts] = useState<ExerciseType[]>([]);
   const [searchText, setSearchText] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [unlockMap, setUnlockMap] = useState<Record<number, number>>({});
@@ -71,7 +45,15 @@ const BodyPartScreen = () => {
     (async () => {
       try {
         const raw = await AsyncStorage.getItem("premium_unlocks");
-        if (raw) setUnlockMap(JSON.parse(raw));
+        if (raw) {
+          const storedUnlocks = JSON.parse(raw) as Record<number, number>;
+          const activeUnlocks = Object.fromEntries(
+            Object.entries(storedUnlocks).filter(
+              ([, expiry]) => typeof expiry === "number" && expiry > Date.now(),
+            ),
+          );
+          setUnlockMap(activeUnlocks);
+        }
       } catch (e) {
         console.error("Failed to load unlocks:", e);
       }
@@ -83,25 +65,20 @@ const BodyPartScreen = () => {
     if (name) fetchExercises(name as string);
   }, [name, fetchExercises]);
 
-  // Search + Sort
-  useEffect(() => {
+  const filteredParts = useMemo(() => {
     let sorted = [...exercises].sort(
       (a, b) =>
         getDifficultyOrder(a.difficulty) - getDifficultyOrder(b.difficulty),
     );
 
-    if (!searchText.trim()) {
-      setFilteredParts(sorted);
-      return;
-    }
+    if (!searchText.trim()) return sorted;
 
     const search = searchText.toLowerCase();
-    const filtered = sorted.filter((item) =>
+    return sorted.filter((item) =>
       [item.name, item.body_part, item.target].some((field) =>
         field?.toLowerCase().includes(search),
       ),
     );
-    setFilteredParts(filtered);
   }, [searchText, exercises]);
 
   const handleDetails = useCallback(
@@ -110,6 +87,16 @@ const BodyPartScreen = () => {
       const now = Date.now();
 
       if (isPremiumDifficulty(item.difficulty) && (!expiry || expiry <= now)) {
+        if (expiry) {
+          setUnlockMap((current) => {
+            const next = { ...current };
+            delete next[item.id];
+            AsyncStorage.setItem("premium_unlocks", JSON.stringify(next)).catch(
+              (error) => console.error("Failed to persist unlocks:", error),
+            );
+            return next;
+          });
+        }
         setSelectedPremium(item);
         setModalVisible(true);
         return;
@@ -238,8 +225,6 @@ const PremiumCard = React.memo(
     unlockMap: Record<number, number>;
     styles: any;
   }) => {
-    const isUnlocked = unlockMap[item.id] && unlockMap[item.id] > Date.now();
-
     return (
       <TouchableOpacity
         activeOpacity={0.85}
@@ -254,17 +239,12 @@ const PremiumCard = React.memo(
         >
           {renderImage(item, true, styles)}
           {renderCardInfo(item, true, styles, unlockMap)}
-
-          {isUnlocked && (
-            <View style={{ position: "absolute", right: 12, bottom: 12 }}>
-              <CountdownTimer expiry={unlockMap[item.id]} />
-            </View>
-          )}
         </LinearGradient>
       </TouchableOpacity>
     );
   },
 );
+PremiumCard.displayName = "PremiumCard";
 
 const RegularCard = React.memo(
   ({
@@ -289,6 +269,7 @@ const RegularCard = React.memo(
     </TouchableOpacity>
   ),
 );
+RegularCard.displayName = "RegularCard";
 
 // ====================== IMAGE & INFO HELPERS ======================
 const renderImage = (item: ExerciseType, premium: boolean, styles: any) => (
@@ -333,7 +314,7 @@ const renderCardInfo = (
         <Text style={styles.rowBodyPart}>{item.difficulty}</Text>
       )}
       {premium &&
-        (unlockMap?.[item.id] && unlockMap[item.id] > Date.now() ? (
+        (unlockMap?.[item.id] ? (
           <View style={styles.chevronWrap}>
             <Feather name="chevron-right" size={18} color="#32CD32" />
           </View>
@@ -514,13 +495,5 @@ const isPremiumDifficulty = (difficulty?: string) => {
   const d = difficulty?.toLowerCase();
   return d === "intermediate" || d === "advanced";
 };
-
-function formatRemaining(ms: number) {
-  if (ms <= 0) return "0:00";
-  const totalSec = Math.floor(ms / 1000);
-  const h = Math.floor(totalSec / 3600);
-  const m = Math.floor((totalSec % 3600) / 60);
-  return h > 0 ? `${h}h ${m}m` : `${m}min`;
-}
 
 export default BodyPartScreen;

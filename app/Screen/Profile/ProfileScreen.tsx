@@ -7,7 +7,7 @@ import { AntDesign, Feather, Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
     ActivityIndicator,
     Alert,
@@ -181,11 +181,21 @@ const ProfileScreen = () => {
     updateUsername,
     uploadAvatar,
   } = useProfileStore();
-  const [username, setUsername] = useState("");
+  const [usernameDraft, setUsernameDraft] = useState<{
+    profileUsername: string | null;
+    value: string;
+  } | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [avatarFailed, setAvatarFailed] = useState(false);
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  const profileUsername = profile?.username ?? null;
+  const username =
+    usernameDraft?.profileUsername === profileUsername
+      ? usernameDraft.value
+      : (profileUsername ?? "");
+  const avatarFailed =
+    !!profile?.avatar_url && failedAvatarUrl === profile.avatar_url;
 
   useScreenGuard({
     preventCapture: true,
@@ -202,20 +212,6 @@ const ProfileScreen = () => {
     await fetchProfile();
     setRefreshing(false);
   };
-
-  useEffect(() => {
-    fetchProfile();
-  }, [fetchProfile]);
-
-  useEffect(() => {
-    setAvatarFailed(false);
-  }, [profile?.avatar_url]);
-
-  useEffect(() => {
-    if (profile?.username) {
-      setUsername(profile.username);
-    }
-  }, [profile?.username]);
 
   const pickImage = async (source: "camera" | "library") => {
     const permission =
@@ -374,7 +370,7 @@ const ProfileScreen = () => {
                       style={styles.avatarImage}
                       contentFit="cover"
                       cachePolicy="memory-disk"
-                      onError={() => setAvatarFailed(true)}
+                      onError={() => setFailedAvatarUrl(profile.avatar_url)}
                     />
                   ) : (
                     <Ionicons name="person" size={56} color="#32CD32" />
@@ -401,7 +397,9 @@ const ProfileScreen = () => {
                 <TextInput
                   style={styles.input}
                   value={username}
-                  onChangeText={setUsername}
+                  onChangeText={(value) =>
+                    setUsernameDraft({ profileUsername, value })
+                  }
                   placeholder="Enter username"
                   placeholderTextColor="#888"
                   autoCapitalize="none"

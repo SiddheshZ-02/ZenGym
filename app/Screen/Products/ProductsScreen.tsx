@@ -101,36 +101,41 @@ const ProductsScreen = () => {
   const styles = useStyles();
   const router = useRouter();
 
-  const fetchSlides = useCallback(async () => {
-    try {
-      const { data, error } = await supabase
-        .from("carousel_slides")
-        .select("id, title, image_url, sort_order, link_url")
-        .eq("is_active", true)
-        .order("sort_order", { ascending: true })
-        .order("id", { ascending: true });
-
-      if (error) throw error;
-
-      if (data?.length) {
-        setSlides(
-          data.map((slide) => ({
-            id: slide.id,
-            source: { uri: slide.image_url },
-            linkUrl: slide.link_url,
-          })),
-        );
-      }
-    } catch (error) {
-      console.error("Error fetching carousel slides:", error);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    fetchSlides();
-  }, [fetchSlides]);
+    let active = true;
+
+    const loadSlides = async () => {
+      try {
+        const { data, error } = await supabase
+          .from("carousel_slides")
+          .select("id, title, image_url, sort_order, link_url")
+          .eq("is_active", true)
+          .order("sort_order", { ascending: true })
+          .order("id", { ascending: true });
+
+        if (error) throw error;
+
+        if (active && data?.length) {
+          setSlides(
+            data.map((slide) => ({
+              id: slide.id,
+              source: { uri: slide.image_url },
+              linkUrl: slide.link_url,
+            })),
+          );
+        }
+      } catch (error) {
+        if (active) console.error("Error fetching carousel slides:", error);
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    void loadSlides();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSlidePress = useCallback(async (linkUrl?: string) => {
     if (linkUrl) {

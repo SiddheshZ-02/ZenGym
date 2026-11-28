@@ -2,16 +2,15 @@ import { createThemedStyles } from "@/constants/responsive";
 import { ExerciseType, useDataStore } from "@/store/dataStore";
 import { showToast } from "@/utils/toast";
 // import { transform } from "@babel/core";
-import { Feather, Ionicons } from "@expo/vector-icons";
+import { Feather } from "@expo/vector-icons";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
   Dimensions,
-  StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -27,6 +26,8 @@ const HERO_HEIGHT = 360; // expanded hero image height
 const HERO_MIN_SIZE = 72; // collapsed hero image size (square, top-left)
 const HEADER_TOP =66; // top offset for the collapsed header row
 const COLLAPSE_RANGE = HERO_HEIGHT - HERO_MIN_SIZE; // scroll distance over which collapse happens
+const GIF_STOP_THRESHOLD = COLLAPSE_RANGE * 0.55;
+const GIF_RESUME_THRESHOLD = COLLAPSE_RANGE * 0.35;
 
 const DAYS_OF_WEEK = [
   "Monday",
@@ -304,7 +305,7 @@ const useStyles = createThemedStyles((_, responsive) => {
 
 const ExerciseDetailsScreen = () => {
   const [info, setInfo] = useState<ExerciseType | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loadedExerciseId, setLoadedExerciseId] = useState<string | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
 
   const router = useRouter();
@@ -316,12 +317,12 @@ const ExerciseDetailsScreen = () => {
   const styles = useStyles();
 
   const [isGifPlaying, setIsGifPlaying] = useState(true);
-
-  const GIF_STOP_THRESHOLD = COLLAPSE_RANGE * 0.55;
-  const GIF_RESUME_THRESHOLD = COLLAPSE_RANGE * 0.35;
+  const exerciseId =
+    typeof exercisesDetails === "string" ? exercisesDetails : null;
+  const loading = !!exerciseId && loadedExerciseId !== exerciseId;
 
   // Drives every collapse animation
-  const scrollY = useRef(new Animated.Value(0)).current;
+  const [scrollY] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     const id = scrollY.addListener(({ value }) => {
@@ -333,24 +334,27 @@ const ExerciseDetailsScreen = () => {
     return () => scrollY.removeListener(id);
   }, [scrollY]);
 
-  const loadExercise = async () => {
-    if (!exercisesDetails) return;
-
-    setLoading(true);
-    try {
-      const id = Number(exercisesDetails);
-      const exercise = await fetchExerciseById(id);
-      setInfo(exercise);
-    } catch (error) {
-      console.error("Error loading exercise:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    loadExercise();
-  }, [exercisesDetails]);
+    if (!exerciseId) return;
+
+    let active = true;
+    const loadExercise = async () => {
+      try {
+        const exercise = await fetchExerciseById(Number(exerciseId));
+        if (active) setInfo(exercise);
+      } catch (error) {
+        console.error("Error loading exercise:", error);
+        if (active) setInfo(null);
+      } finally {
+        if (active) setLoadedExerciseId(exerciseId);
+      }
+    };
+
+    void loadExercise();
+    return () => {
+      active = false;
+    };
+  }, [exerciseId, fetchExerciseById]);
 
   const handleAddExercises = () => {
     if (!info) return;

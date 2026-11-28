@@ -1,14 +1,33 @@
-import { useEffect, useState } from 'react';
-import { useColorScheme as useRNColorScheme } from 'react-native';
+import { useEffect, useSyncExternalStore } from "react";
+import { useColorScheme as useRNColorScheme } from "react-native";
 
-/**
- * To support static rendering, this value needs to be re-calculated on the client side for web
- */
+let hydrated = false;
+const hydrationListeners = new Set<() => void>();
+
+function subscribeToHydration(listener: () => void) {
+  hydrationListeners.add(listener);
+  return () => hydrationListeners.delete(listener);
+}
+
+function getHydrationSnapshot() {
+  return hydrated;
+}
+
+function getServerHydrationSnapshot() {
+  return false;
+}
+
 export function useColorScheme() {
-  const [hasHydrated, setHasHydrated] = useState(false);
+  const hasHydrated = useSyncExternalStore(
+    subscribeToHydration,
+    getHydrationSnapshot,
+    getServerHydrationSnapshot,
+  );
 
   useEffect(() => {
-    setHasHydrated(true);
+    if (hydrated) return;
+    hydrated = true;
+    hydrationListeners.forEach((listener) => listener());
   }, []);
 
   const colorScheme = useRNColorScheme();
@@ -17,5 +36,5 @@ export function useColorScheme() {
     return colorScheme;
   }
 
-  return 'light';
+  return "light";
 }

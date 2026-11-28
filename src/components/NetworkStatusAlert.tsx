@@ -1,9 +1,9 @@
-import React, { useEffect, useRef } from "react";
-import { View, Text, StyleSheet, Modal, Animated, Easing } from "react-native";
+import React, { useEffect, useState } from "react";
+import { View, Text, StyleSheet, Modal, Animated } from "react-native";
 
 import { Feather } from "@expo/vector-icons";
 import { createThemedStyles } from "@/constants/responsive";
-import { useNetworkStatus } from '@/store/networkStore';
+import { useNetworkStatus } from "@/store/networkStore";
 
 const useStyles = createThemedStyles((_, responsive) => {
   const { spacing, radius, fontSizes } = responsive;
@@ -52,13 +52,14 @@ const NetworkStatusAlert = () => {
   const { isConnected, isInternetReachable } = useNetworkStatus();
   const isOffline = !isConnected || isInternetReachable === false;
   const styles = useStyles();
-  const scaleAnim = useRef(new Animated.Value(0)).current;
-  const opacityAnim = useRef(new Animated.Value(0)).current;
+  const [scaleAnim] = useState(() => new Animated.Value(0));
+  const [opacityAnim] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
+    let animation: Animated.CompositeAnimation;
     if (isOffline) {
       // Animate in
-      Animated.parallel([
+      animation = Animated.parallel([
         Animated.spring(scaleAnim, {
           toValue: 1,
           friction: 6,
@@ -69,10 +70,10 @@ const NetworkStatusAlert = () => {
           duration: 300,
           useNativeDriver: true,
         }),
-      ]).start();
+      ]);
     } else {
       // Animate out
-      Animated.parallel([
+      animation = Animated.parallel([
         Animated.timing(scaleAnim, {
           toValue: 0,
           duration: 200,
@@ -83,8 +84,11 @@ const NetworkStatusAlert = () => {
           duration: 200,
           useNativeDriver: true,
         }),
-      ]).start();
+      ]);
     }
+
+    animation.start();
+    return () => animation.stop();
   }, [isOffline, scaleAnim, opacityAnim]);
 
   return (

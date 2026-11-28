@@ -1,11 +1,14 @@
-import { createThemedStyles, getResHeight } from "@/constants/responsive";
+import {
+  createThemedStyles,
+  getResHeight,
+  getResWidth,
+} from "@/constants/responsive";
 import { useProfileStore } from "@/store/profileStore";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
-import { getResWidth } from "./../constants/responsive";
 
 interface ProfileAvatarButtonProps {
   size?: number;
@@ -38,17 +41,11 @@ const useStyles = createThemedStyles((_, _responsive) => {
 const ProfileAvatarButton = ({ size = 44 }: ProfileAvatarButtonProps) => {
   const router = useRouter();
   const styles = useStyles();
-  const { profile, fetchProfile } = useProfileStore();
-  const [imageFailed, setImageFailed] = useState(false);
+  const { profile } = useProfileStore();
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const dimension = size;
-
-  useEffect(() => {
-    fetchProfile();
-  }, [fetchProfile]);
-
-  useEffect(() => {
-    setImageFailed(false);
-  }, [profile?.avatar_url]);
+  const imageFailed =
+    !!profile?.avatar_url && failedAvatarUrl === profile.avatar_url;
 
   const handlePress = () => {
     router.push("/Screen/Profile/ProfileScreen");
@@ -73,7 +70,7 @@ const ProfileAvatarButton = ({ size = 44 }: ProfileAvatarButtonProps) => {
           style={styles.image}
           contentFit="cover"
           cachePolicy="memory-disk"
-          onError={() => setImageFailed(true)}
+          onError={() => setFailedAvatarUrl(profile.avatar_url)}
         />
       ) : (
         <View style={[styles.image, styles.fallback]}>

@@ -55,54 +55,19 @@ const isPremiumWorkout = (workout: any) => {
 };
 
 /* ------------------------------------------------------------------ */
-/* Countdown Timer                                                     */
-/* ------------------------------------------------------------------ */
-const CountdownTimer = memo(({ expiry }: { expiry: number }) => {
-  const [timeLeft, setTimeLeft] = useState(expiry - Date.now());
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      const remaining = expiry - Date.now();
-      setTimeLeft(Math.max(0, remaining));
-      if (remaining <= 0) clearInterval(interval);
-    }, 30000);
-
-    return () => clearInterval(interval);
-  }, [expiry]);
-
-  const formatted = formatRemaining(timeLeft);
-  return <Text style={countdownStyles.text}>{formatted}</Text>;
-});
-CountdownTimer.displayName = "CountdownTimer";
-
-const countdownStyles = StyleSheet.create({
-  text: { color: "#32CD32", fontWeight: "700", fontSize: 13 },
-});
-
-function formatRemaining(ms: number) {
-  if (ms <= 0) return "0:00";
-  const totalSec = Math.floor(ms / 1000);
-  const h = Math.floor(totalSec / 3600);
-  const m = Math.floor((totalSec % 3600) / 60);
-  return h > 0 ? `${h}h ${m}m` : `${m}m`;
-}
-
-/* ------------------------------------------------------------------ */
 /* Workout Row Item — memoized so unrelated state changes             */
 /* (e.g. reminder toggle, other items unlocking) don't re-render it   */
 /* ------------------------------------------------------------------ */
 type WorkoutItemProps = {
   item: any;
-  unlocked: boolean;
   premium: boolean;
-  expiry?: number;
   onPress: (item: any) => void;
   onDelete: (id: number) => void;
   styles: ReturnType<typeof useStyles>;
 };
 
 const WorkoutItem = memo(
-  ({ item, unlocked, premium, expiry, onPress, onDelete, styles }: WorkoutItemProps) => {
+  ({ item, premium, onPress, onDelete, styles }: WorkoutItemProps) => {
     const handlePress = useCallback(() => onPress(item), [onPress, item]);
     const handleDelete = useCallback(() => onDelete(item.id), [onDelete, item.id]);
 
@@ -155,11 +120,6 @@ const WorkoutItem = memo(
               <MaterialIcons name="delete-outline" size={24} color="#fff" />
             </TouchableOpacity>
 
-            {unlocked && expiry && (
-              <View style={styles.countdownWrap}>
-                <CountdownTimer expiry={expiry} />
-              </View>
-            )}
           </LinearGradient>
         </TouchableOpacity>
       );
@@ -276,7 +236,15 @@ const WorkoutListsScreen = () => {
     (async () => {
       try {
         const raw = await AsyncStorage.getItem("premium_unlocks");
-        if (raw) setUnlockMap(JSON.parse(raw));
+        if (raw) {
+          const storedUnlocks = JSON.parse(raw) as Record<number, number>;
+          const activeUnlocks = Object.fromEntries(
+            Object.entries(storedUnlocks).filter(
+              ([, expiry]) => typeof expiry === "number" && expiry > Date.now(),
+            ),
+          );
+          setUnlockMap(activeUnlocks);
+        }
       } catch (e) {
         console.error("Failed to load unlocks:", e);
       }
@@ -404,11 +372,6 @@ const WorkoutListsScreen = () => {
     setExpandedDays((prev) => ({ ...prev, [day]: !prev[day] }));
   }, []);
 
-  const openDayPicker = useCallback((exercise: any) => {
-    setSelectedExercise(exercise);
-    setModalVisible(true);
-  }, []);
-
   const selectDay = useCallback(
     async (day: string) => {
       if (selectedExercise) {
@@ -459,14 +422,11 @@ const WorkoutListsScreen = () => {
   const renderItem = useCallback(
     ({ item }: { item: any }) => {
       const premium = isPremiumWorkout(item);
-      const unlocked = premium && isUnlocked(item.id);
       return (
         <View style={styles.itemSpacing}>
           <WorkoutItem
             item={item}
             premium={premium}
-            unlocked={unlocked}
-            expiry={unlockMap[item.id]}
             onPress={navigateToExerciseDetails}
             onDelete={removeWorkout}
             styles={styles}
@@ -474,7 +434,7 @@ const WorkoutListsScreen = () => {
         </View>
       );
     },
-    [isUnlocked, unlockMap, navigateToExerciseDetails, removeWorkout, styles],
+    [navigateToExerciseDetails, removeWorkout, styles],
   );
 
   const renderSectionHeader = useCallback(
@@ -728,7 +688,6 @@ const useStyles = createThemedStyles((_, responsive) => {
       alignItems: "flex-start",
     },
     premiumBadgeRow: { flexDirection: "row", alignItems: "center" },
-    countdownWrap: { position: "absolute", right: 70, bottom: 12 },
 
     rowImageWrap: {
       width: imageSize,

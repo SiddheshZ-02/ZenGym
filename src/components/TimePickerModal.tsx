@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   Modal,
   View,
@@ -17,7 +17,6 @@ interface TimePickerModalProps {
 
 const TimePickerModal = ({
   visible,
-  dayOfWeek,
   onConfirm,
   onCancel,
 }: TimePickerModalProps) => {
@@ -27,12 +26,11 @@ const TimePickerModal = ({
     String(now.getMinutes()).padStart(2, "0"),
   );
 
-  useEffect(() => {
-    if (!visible) return;
+  const resetTime = () => {
     const current = new Date();
     setHour(String(current.getHours()).padStart(2, "0"));
     setMinute(String(current.getMinutes()).padStart(2, "0"));
-  }, [visible, dayOfWeek]);
+  };
 
   const normalizeHour = (value: string) => {
     const digits = value.replace(/[^0-9]/g, "").slice(0, 2);
@@ -53,7 +51,12 @@ const TimePickerModal = ({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide">
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onShow={resetTime}
+    >
       <View style={styles.modalContainer}>
         <View style={styles.modalContent}>
           <Text style={styles.modalTitle}>Remind me </Text>

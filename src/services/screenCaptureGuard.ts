@@ -9,7 +9,7 @@ let listenerInstalled = false;
 let screenshotSubscription: ReturnType<
   typeof ScreenCapture.addScreenshotListener
 > | null = null;
-const pendingActiveListeners: Array<(recording: boolean) => void> = [];
+const pendingActiveListeners: ((recording: boolean) => void)[] = [];
 
 function setSecureFlag(enabled: boolean) {
   if (Platform.OS === "web") return;

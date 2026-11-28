@@ -43,7 +43,7 @@ let heightScale = windowMetrics.height / baseline.height;
 let avgScale = (widthScale + heightScale) / 2;
 
 if (typeof Dimensions.addEventListener === "function") {
-  Dimensions.addEventListener("change", ({ window }) => {
+  Dimensions.addEventListener("change", ({ window }: { window: ScaledSize }) => {
     windowMetrics = window;
     baseline = isTabletLike(windowMetrics) ? TABLET_BASELINE : PHONE_BASELINE;
     widthScale = windowMetrics.width / baseline.width;
@@ -558,12 +558,12 @@ export function useAdaptiveValue<T>(phoneValue: T, tabletValue: T): T {
   return isTablet ? tabletValue : phoneValue;
 }
 
-type StyleFactory<T extends StyleSheet.NamedStyles<T>> = (
+type StyleFactory<T extends NamedStyles<T>> = (
   colors: ColorPalette,
   responsive: ResponsiveReturn,
 ) => T;
 
-export const createThemedStyles = <T extends StyleSheet.NamedStyles<T>>(
+export const createThemedStyles = <T extends NamedStyles<T>>(
   factory: StyleFactory<T>,
 ): (() => T) => {
   return () => {

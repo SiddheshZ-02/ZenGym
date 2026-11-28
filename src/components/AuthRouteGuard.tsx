@@ -1,9 +1,7 @@
 import { useAuthStore } from "@/store/authStore";
 import { useRootNavigationState, useRouter, useSegments } from "expo-router";
-import React, { ReactNode, useEffect } from "react";
+import React, { ReactNode, useEffect, useRef } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
-
-const TAB_REQUIRED_AUTH_FIRST_SEGMENT = new Set(["TabNavigation"]);
 
 function userHasAccess(
   session: boolean,
@@ -15,13 +13,14 @@ function userHasAccess(
     return "ok";
   }
 
-  const isTabArea = TAB_REQUIRED_AUTH_FIRST_SEGMENT.has(firstSegment);
+  const isTabArea = firstSegment === "TabNavigation";
   if (isTabArea && !session) {
     return "redirect-to-login";
   }
 
   if (firstSegment === "Screen") {
     if (segments[1] === "Auth") {
+      if (segments.length === 2) return "ok";
       if (session) return "redirect-to-home";
     } else if (!session) {
       return "redirect-to-login";
@@ -50,6 +49,7 @@ export function AuthRouteGuard({ children }: AuthRouteGuardProps) {
   const navigationState = useRootNavigationState();
   const { session, initialized } = useAuthStore();
   const hasSession = !!session;
+  const redirectingTo = useRef<string | null>(null);
 
   useEffect(() => {
     if (!initialized) return;
@@ -57,15 +57,19 @@ export function AuthRouteGuard({ children }: AuthRouteGuardProps) {
 
     const decision = userHasAccess(hasSession, segments as string[]);
 
-    if (decision === "redirect-to-login") {
-      try {
-        router.replace("/Screen/Auth/LoginScreen");
-      } catch {
-        router.replace("/Screen/Auth");
-      }
-    } else if (decision === "redirect-to-home") {
-      router.replace("/TabNavigation/HomeScreen");
+    if (decision === "ok") {
+      redirectingTo.current = null;
+      return;
     }
+
+    const target =
+      decision === "redirect-to-login"
+        ? "/Screen/Auth/LoginScreen"
+        : "/TabNavigation/HomeScreen";
+    if (redirectingTo.current === target) return;
+
+    redirectingTo.current = target;
+    router.replace(target);
   }, [initialized, segments, hasSession, navigationState?.key, router]);
 
   const isSplashRoute =

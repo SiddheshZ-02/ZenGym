@@ -1,6 +1,6 @@
 import { useResponsive } from "@/constants/responsive";
 import { useAuthStore } from "@/store/authStore";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import LottieView from "lottie-react-native";
 import { useEffect, useRef, useState } from "react";
@@ -15,10 +15,8 @@ try {
 
 const SplashScreenComponent = () => {
   const animation = useRef<LottieView>(null);
-  const [animationComplete, setAnimationComplete] = useState(false);
   const [screenReady, setScreenReady] = useState(false);
   const router = useRouter();
-  const params = useLocalSearchParams<{ returnTo?: string }>();
   const { session, initialized } = useAuthStore();
   const { SCREEN } = useResponsive();
 
@@ -26,12 +24,6 @@ const SplashScreenComponent = () => {
     const fallbackTimer = setTimeout(() => setScreenReady(true), 1400);
     return () => clearTimeout(fallbackTimer);
   }, []);
-
-  useEffect(() => {
-    if (animationComplete) {
-      setScreenReady(true);
-    }
-  }, [animationComplete]);
 
   useEffect(() => {
     if (!initialized || !screenReady) return;
@@ -47,18 +39,8 @@ const SplashScreenComponent = () => {
 
       if (!isActive) return;
 
-      const returnTo =
-        typeof params.returnTo === "string" && params.returnTo
-          ? params.returnTo
-          : "/TabNavigation/HomeScreen";
-
-      const targetPath =
-        returnTo === "/TabNavigation/HomeScreen"
-          ? "/TabNavigation/HomeScreen"
-          : "/TabNavigation/HomeScreen";
-
       if (session) {
-        router.replace(targetPath);
+        router.replace("/TabNavigation/HomeScreen");
       } else {
         router.replace("/Screen/Auth/LoginScreen");
       }
@@ -83,8 +65,8 @@ const SplashScreenComponent = () => {
           width: SCREEN.width,
         }}
         source={animationSource}
-        onAnimationFailure={() => setAnimationComplete(true)}
-        onAnimationFinish={() => setAnimationComplete(true)}
+        onAnimationFailure={() => setScreenReady(true)}
+        onAnimationFinish={() => setScreenReady(true)}
         cacheComposition={true}
       />
     </SafeAreaView>

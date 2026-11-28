@@ -7,7 +7,6 @@ import { StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 const useStyles = createThemedStyles((_, responsive) => {
-  const { spacing } = responsive;
   return StyleSheet.create({
     safeArea: {
       flex: 1,

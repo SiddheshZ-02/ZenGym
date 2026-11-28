@@ -2,7 +2,13 @@ import { createThemedStyles } from "@/constants/responsive";
 import { Feather, FontAwesome5 } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useCallback, useMemo } from "react";
-import { FlatList, Text, TouchableOpacity, View } from "react-native";
+import {
+  FlatList,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 interface Plan {
@@ -19,16 +25,14 @@ const useStyles = createThemedStyles((_, responsive) => {
     spacing,
     radius,
     fontSizes,
-    hp,
-    wp,
     isSmallPhone,
     containerMaxWidth,
   } = responsive;
 
-  return {
+  return StyleSheet.create({
     safeArea: {
       flex: 1,
-         backgroundColor: "#000",
+      backgroundColor: "#000",
     },
     screen: {
       flex: 1,
@@ -156,7 +160,7 @@ const useStyles = createThemedStyles((_, responsive) => {
       fontSize: fontSizes.lg,
       fontWeight: "700",
     },
-  };
+  });
 });
 
 const PlansScreen = () => {

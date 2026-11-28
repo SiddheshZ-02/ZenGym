@@ -100,50 +100,59 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   initialized: false,
 
   initializeAuth: () => {
-    // Initialize auth safely
-    const init = async () => {
-      try {
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-        set({ session, user: session?.user ?? null, initialized: true });
-        if (session?.user) {
-          try {
-            getDataStore().getState().fetchWorkoutList();
-            getProfileStore().getState().fetchProfile();
-          } catch (e) {
-            console.error("Error initializing data/profile:", e);
-          }
-        }
-      } catch (error) {
-        console.error("Auth initialization error:", error);
-        set({ initialized: true });
+    let active = true;
+    let lastFetchedUserId = get().user?.id ?? null;
+
+    const applySession = (session: Session | null) => {
+      if (!active) return;
+
+      const user = session?.user ?? null;
+      const userId = user?.id ?? null;
+      set({ session, user, initialized: true });
+
+      if (userId === lastFetchedUserId) return;
+      lastFetchedUserId = userId;
+
+      if (userId) {
+        void Promise.resolve()
+          .then(async () => {
+            await Promise.all([
+              getDataStore().getState().fetchWorkoutList(),
+              getProfileStore().getState().fetchProfile(),
+            ]);
+          })
+          .catch((error) => {
+            console.error("Error initializing data/profile:", error);
+          });
+        return;
       }
+
+      getDataStore().setState({ workoutList: [] });
+      getProfileStore().getState().clearProfile();
     };
-    init();
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      set({ session, user: session?.user ?? null, initialized: true });
-      if (session?.user) {
-        try {
-          getDataStore().getState().fetchWorkoutList();
-          getProfileStore().getState().fetchProfile();
-        } catch (e) {
-          console.error("Error in auth state change:", e);
-        }
-      } else {
-        try {
-          getDataStore().setState({ workoutList: [] });
-          getProfileStore().getState().clearProfile();
-        } catch (e) {
-          console.error("Error clearing data:", e);
-        }
-      }
+      applySession(session);
     });
 
-    return () => subscription.unsubscribe();
+    void supabase.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (error) throw error;
+        applySession(data.session);
+      })
+      .catch((error) => {
+        if (!active) return;
+        console.error("Auth initialization error:", error);
+        set({ initialized: true });
+      });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
   },
 
   signUp: async (email: string, password: string) => {

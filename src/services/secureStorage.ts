@@ -1,4 +1,5 @@
 import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
 
 type GetItem = (key: string) => Promise<string | null>;
 type SetItem = (key: string, value: string) => Promise<void>;
@@ -6,6 +7,12 @@ type RemoveItem = (key: string) => Promise<void>;
 
 export const secureStorage = {
   getItem: (async (key: string) => {
+    if (Platform.OS === "web") {
+      return typeof window === "undefined"
+        ? null
+        : window.localStorage.getItem(key);
+    }
+
     try {
       return await SecureStore.getItemAsync(key);
     } catch (error) {
@@ -14,6 +21,13 @@ export const secureStorage = {
     }
   }) as GetItem,
   setItem: (async (key: string, value: string) => {
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(key, value);
+      }
+      return;
+    }
+
     try {
       await SecureStore.setItemAsync(key, value, {
         keychainAccessible: SecureStore.WHEN_UNLOCKED,
@@ -24,6 +38,13 @@ export const secureStorage = {
     }
   }) as SetItem,
   removeItem: (async (key: string) => {
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined") {
+        window.localStorage.removeItem(key);
+      }
+      return;
+    }
+
     try {
       await SecureStore.deleteItemAsync(key);
     } catch (error) {

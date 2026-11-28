@@ -23,7 +23,7 @@ interface ExerciseProps {
 }
 
 const useStyles = createThemedStyles((_, responsive) => {
-  const { spacing, radius, fontSizes, ms, wp, containerMaxWidth } = responsive;
+  const { spacing, radius, fontSizes, ms, containerMaxWidth } = responsive;
 
   return StyleSheet.create({
     loadingState: {

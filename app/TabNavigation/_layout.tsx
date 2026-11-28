@@ -3,7 +3,7 @@ import { useAuthStore } from "@/store/authStore";
 import { useDataStore } from "@/store/dataStore";
 import FontAwesome5 from "@expo/vector-icons/FontAwesome5";
 import { Tabs, useRouter } from "expo-router";
-import React, { useEffect } from "react";
+import React from "react";
 import {
   ActivityIndicator,
   StyleSheet,
@@ -19,13 +19,6 @@ const TabsLayout = () => {
   const workoutCount = useDataStore((state) => state.workoutList.length);
   const { spacing, ms, radius, isSmallPhone } = useResponsive();
   const insets = useSafeAreaInsets();
-
-  useEffect(() => {
-    if (!initialized) return;
-    if (!session) {
-      router.replace("/Screen/Auth/LoginScreen");
-    }
-  }, [initialized, session, router]);
 
   const tabBarBottom = insets.bottom + spacing.sm;
   const tabBarHorizontalPadding = isSmallPhone ? spacing.xl : spacing.xxl;
